@@ -1,0 +1,2115 @@
+<!DOCTYPE html>
+<html lang="th" class="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>นักสืบต้านทุจริต: ปฏิบัติการลับ (AR QR Detective)</title>
+
+  <!-- Google Fonts: Prompt -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Prompt', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+
+  <!-- MediaPipe Hands for Precision Index Fingertip Tracking (Landmark #8) -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+  <!-- jsQR for Real Front-Camera & Image QR Scanning -->
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+  <!-- QRCode.js for Generating 20 Real Scannable QR Cards -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+  <style>
+    body {
+      font-family: 'Prompt', sans-serif;
+      background: linear-gradient(135deg, #fde8e8 0%, #fef6e4 35%, #e8f8f5 70%, #e6f2ff 100%);
+      min-height: 100vh;
+      color: #0f172a;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* กล้องหน้าแบบกระจกเงา 100% (Mirror Front Camera) */
+    .mirror-video {
+      transform: scaleX(-1);
+      -webkit-transform: scaleX(-1);
+      object-fit: cover;
+    }
+
+    @keyframes scanline {
+      0% { top: 8%; opacity: 0.45; }
+      50% { top: 88%; opacity: 1; }
+      100% { top: 8%; opacity: 0.45; }
+    }
+    .scan-laser {
+      animation: scanline 2.2s ease-in-out infinite;
+    }
+
+    @keyframes floatSlow {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-5px); }
+    }
+    .float-slow {
+      animation: floatSlow 3s ease-in-out infinite;
+    }
+
+    @keyframes fingertipPulse {
+      0%, 100% {
+        box-shadow: 0 0 0 4px rgba(34, 211, 238, 0.35), 0 0 22px rgba(34, 211, 238, 0.9);
+      }
+      50% {
+        box-shadow: 0 0 0 8px rgba(251, 191, 36, 0.35), 0 0 30px rgba(251, 191, 36, 1);
+      }
+    }
+    .fingertip-halo {
+      animation: fingertipPulse 1.3s ease-in-out infinite;
+    }
+
+    @media print {
+      body * {
+        visibility: hidden;
+      }
+      #print-qr-area, #print-qr-area * {
+        visibility: visible;
+      }
+      #print-qr-area {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100%;
+        background: white !important;
+      }
+      .no-print {
+        display: none !important;
+      }
+    }
+  </style>
+</head>
+<body class="py-4 px-3 sm:py-6 sm:px-4 flex flex-col items-center justify-start">
+
+  <!-- ===================================================================
+       MAIN CENTERED APP CONTAINER (Pastel Vertical Card Design)
+       =================================================================== -->
+  <div class="w-full max-w-md space-y-3 no-print">
+
+    <!-- Top Header Pill -->
+    <header class="bg-white/95 backdrop-blur rounded-3xl px-4 py-3 shadow-md border border-white/90 flex items-center justify-between gap-2">
+      <div onclick="switchView('home')" class="flex items-center gap-2.5 cursor-pointer min-w-0">
+        <div class="w-10 h-10 rounded-2xl bg-indigo-50 flex items-center justify-center text-2xl shrink-0 shadow-inner">
+          🕵️
+        </div>
+        <div class="truncate">
+          <p class="text-[11px] font-bold text-indigo-600 leading-tight">วิชาต้านทุจริตศึกษา</p>
+          <h1 class="text-sm sm:text-base font-extrabold text-slate-900 leading-tight truncate">AR QR Detective</h1>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5 shrink-0">
+        <!-- Solved Progress Pill -->
+        <span class="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-extrabold border border-emerald-200 flex items-center gap-1">
+          <span>🏅</span>
+          <span><span id="hdr-solved">0</span>/20</span>
+        </span>
+        <!-- Sound Toggle -->
+        <button id="btn-sound" onclick="toggleSound()" title="เปิด/ปิดเสียงเอฟเฟกต์" class="w-8 h-8 rounded-full bg-amber-50 hover:bg-amber-100 text-amber-600 flex items-center justify-center text-sm border border-amber-200/80 transition">
+          🔊
+        </button>
+        <!-- Unlimited Round Reset Button -->
+        <button onclick="openResetModal()" title="เริ่มรอบใหม่ไม่จำกัดครั้ง" class="px-2.5 py-1 rounded-full bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-extrabold border border-indigo-200 transition flex items-center gap-1">
+          <span>🔄</span>
+          <span>รอบที่ <span id="hdr-round">1</span></span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main White Card Body -->
+    <main class="bg-white/95 backdrop-blur rounded-[2rem] shadow-xl border border-white/95 overflow-hidden">
+
+      <!-- ===============================================================
+           VIEW 1: HOME SCREEN (ศูนย์บัญชาการนักสืบ • ปฏิบัติการ 20 คดี)
+           =============================================================== -->
+      <section id="view-home" class="view-section p-5 sm:p-6 space-y-4">
+        <!-- Top Yellow Pill Badge -->
+        <div class="text-center">
+          <span class="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-amber-100/95 text-amber-900 text-xs font-extrabold shadow-sm border border-amber-200/80">
+            <span>🚨</span>
+            <span>ศูนย์บัญชาการนักสืบ • ปฏิบัติการ 20 คดี</span>
+          </span>
+        </div>
+
+        <!-- Center Trio Illustration Icons & Title -->
+        <div class="text-center space-y-1.5 pt-1">
+          <div class="flex items-center justify-center gap-4 text-4xl sm:text-5xl float-slow select-none">
+            <span>🕵️</span>
+            <span>🗂️</span>
+            <span>🔍</span>
+          </div>
+          <h2 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight pt-1">
+            นักสืบต้านทุจริต
+          </h2>
+          <p class="text-xs sm:text-sm text-slate-600 leading-relaxed max-w-sm mx-auto">
+            สแกน QR Code คดีไหนก่อนก็ได้แบบอิสระ เพื่อเข้าสู่ฉากจำลอง AR โฟกัสปลายนิ้ว ค้นหาเบาะแสและปิดคดี!
+          </p>
+        </div>
+
+        <!-- Progress Card Box -->
+        <div class="bg-slate-50/95 rounded-2xl p-4 border border-slate-200/90 space-y-2.5">
+          <div class="flex items-center justify-between text-xs font-extrabold">
+            <span class="text-slate-700 flex items-center gap-1.5">
+              <span>📊</span>
+              <span>ความคืบหน้าภารกิจนักสืบ</span>
+            </span>
+            <span class="text-emerald-600">
+              สำรวจแล้ว <span id="home-explored">0</span> / 20 คดี
+            </span>
+          </div>
+
+          <!-- Progress Bar -->
+          <div class="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
+            <div id="home-progress-bar" class="h-full bg-gradient-to-r from-sky-500 via-indigo-500 to-emerald-500 rounded-full transition-all duration-500" style="width: 0%;"></div>
+          </div>
+
+          <div class="flex items-center justify-between text-xs pt-0.5">
+            <span class="text-slate-600 font-semibold flex items-center gap-1">
+              <span>🏅</span>
+              <span>ปิดคดีสำเร็จ: <strong id="home-solved" class="text-emerald-600">0</strong></span>
+            </span>
+            <span class="text-slate-600 font-semibold flex items-center gap-1">
+              <span>⏭️</span>
+              <span>ตอบผิด/ข้ามข้อ: <strong id="home-skipped" class="text-amber-600">0</strong></span>
+            </span>
+          </div>
+
+          <!-- Detective Name Input -->
+          <div class="pt-1.5 border-t border-slate-200/80">
+            <input id="home-detective-name" type="text" placeholder="🪪 กรอกชื่อนักสืบสำหรับเกียรติบัตร..." oninput="updateDetectiveName(this.value)" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+        </div>
+
+        <!-- Primary Gradient Button: Open Full-Screen Fingertip-Focused AR Scanner -->
+        <button onclick="openFullScreenARScanner()" class="w-full p-4 rounded-2xl bg-gradient-to-r from-sky-500 via-indigo-500 to-purple-600 hover:from-sky-600 hover:to-purple-700 text-white shadow-lg shadow-indigo-500/25 transition active:scale-[0.99] flex items-center justify-between gap-3 text-left">
+          <div class="flex items-center gap-3.5">
+            <div class="w-11 h-11 rounded-2xl bg-white/20 flex items-center justify-center text-2xl shrink-0">
+              📷
+            </div>
+            <div>
+              <div class="font-extrabold text-sm sm:text-base leading-tight">เปิดกล้องหน้าสแกน QR Code</div>
+              <div class="text-[11px] text-blue-100 mt-0.5">โหมด AR เต็มหน้าจอ • โฟกัสล็อกเป้าปลายนิ้วชี้</div>
+            </div>
+          </div>
+          <span class="text-lg font-bold pr-1">▶</span>
+        </button>
+
+        <!-- 3 Stacked Pastel Menu Buttons -->
+        <div class="space-y-2.5">
+          <!-- 1. Pink Pastel Button: 20-Station Map -->
+          <button onclick="switchView('map')" class="w-full px-4 py-3.5 rounded-2xl bg-pink-50 hover:bg-pink-100/90 border border-pink-200/90 text-pink-950 transition flex items-center justify-between text-left">
+            <span class="flex items-center gap-2.5 font-extrabold text-xs sm:text-sm">
+              <span class="text-lg">🗺️</span>
+              <span>แผนผังภารกิจ 20 ฐาน (เลือกคดี 1-20)</span>
+            </span>
+            <span class="text-pink-600 font-bold">→</span>
+          </button>
+
+          <!-- 2. Yellow Pastel Button: 20 QR Cards -->
+          <button onclick="switchView('qrcards')" class="w-full px-4 py-3.5 rounded-2xl bg-amber-50 hover:bg-amber-100/90 border border-amber-200/90 text-amber-950 transition flex items-center justify-between text-left">
+            <span class="flex items-center gap-2.5 font-extrabold text-xs sm:text-sm">
+              <span class="text-lg">🖨️</span>
+              <span>การ์ด QR Code 20 คดี (พิมพ์/ดาวน์โหลด)</span>
+            </span>
+            <span class="text-base">📁</span>
+          </button>
+
+          <!-- 3. Mint Green Pastel Button: Stamp Book & Certificate -->
+          <button onclick="switchView('passport')" class="w-full px-4 py-3.5 rounded-2xl bg-emerald-50 hover:bg-emerald-100/90 border border-emerald-200/90 text-emerald-950 transition flex items-center justify-between text-left">
+            <span class="flex items-center gap-2.5 font-extrabold text-xs sm:text-sm">
+              <span class="text-lg">🏅</span>
+              <span>สมุดพกตราประทับ & ใบประกาศเกียรติคุณ</span>
+            </span>
+            <span class="text-base">🏆</span>
+          </button>
+        </div>
+
+        <!-- Bottom Unlimited Replay Bar -->
+        <div class="pt-1 border-t border-slate-100 flex items-center justify-between gap-2">
+          <span class="text-[11px] font-semibold text-slate-500">
+            เล่นได้ไม่จำกัดรอบ • รอบที่ <span id="home-round-text">1</span>
+          </span>
+          <button onclick="openResetModal()" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 text-xs font-bold transition flex items-center gap-1">
+            <span>🔄</span>
+            <span>เริ่มเล่นรอบใหม่</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- ===============================================================
+           VIEW 2: 20-STATION MISSION MAP (แผนผังภารกิจ 20 ฐาน)
+           =============================================================== -->
+      <section id="view-map" class="view-section hidden p-5 space-y-4">
+        <div class="flex items-center justify-between">
+          <button onclick="switchView('home')" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">
+            ← กลับหน้าหลัก
+          </button>
+          <span class="text-xs font-extrabold text-pink-600">🗺️ แผนผังภารกิจ 20 ฐาน</span>
+        </div>
+
+        <p class="text-xs text-slate-600">
+          คลิกเลือกสำรวจคดีใดก่อนก็ได้แบบอิสระ ไม่จำเป็นต้องเรียงลำดับ 1–20
+        </p>
+
+        <div id="map-list" class="space-y-2.5 max-h-[65vh] overflow-y-auto pr-1"></div>
+      </section>
+
+      <!-- ===============================================================
+           VIEW 3: PRINTABLE 20 QR CARDS (การ์ด QR Code 20 คดี)
+           =============================================================== -->
+      <section id="view-qrcards" class="view-section hidden p-5 space-y-4">
+        <div class="flex items-center justify-between gap-2">
+          <button onclick="switchView('home')" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">
+            ← กลับหน้าหลัก
+          </button>
+          <button onclick="window.print()" class="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow">
+            🖨️ สั่งพิมพ์ QR ทั้ง 20 ใบ (A4)
+          </button>
+        </div>
+
+        <p class="text-xs text-slate-600">
+          QR Code ของจริงทั้ง 20 ใบ (<code class="font-bold text-indigo-600">CASE_01</code> – <code class="font-bold text-indigo-600">CASE_20</code>) เข้ารหัสลิงก์เปิดคดีแบบไม่เรียงลำดับ
+        </p>
+
+        <div id="qr-preview-grid" class="grid grid-cols-2 gap-3 max-h-[62vh] overflow-y-auto pr-1"></div>
+      </section>
+
+      <!-- ===============================================================
+           VIEW 4: PASSPORT & CERTIFICATE (สมุดพกตราประทับ & เกียรติบัตร)
+           =============================================================== -->
+      <section id="view-passport" class="view-section hidden p-5 space-y-5">
+        <div class="flex items-center justify-between">
+          <button onclick="switchView('home')" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">
+            ← กลับหน้าหลัก
+          </button>
+          <button onclick="openResetModal()" class="px-3 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold">
+            🔄 เริ่มเล่นรอบใหม่
+          </button>
+        </div>
+
+        <!-- Detective Name Input -->
+        <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-200 space-y-1.5">
+          <label class="text-xs font-extrabold text-slate-700 block">🪪 ชื่อนักสืบบนเกียรติบัตร</label>
+          <input id="pass-detective-name" type="text" placeholder="พิมพ์ชื่อ-นามสกุลของคุณที่นี่..." oninput="updateDetectiveName(this.value)" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+
+        <!-- 20 Stamp Book Grid -->
+        <div class="space-y-2">
+          <h3 class="text-xs font-extrabold text-slate-700">
+            🏅 สมุดสะสมตราประทับ 20 คดี (รอบที่ <span id="pass-round">1</span>)
+          </h3>
+          <div id="stamp-grid" class="grid grid-cols-5 gap-2"></div>
+        </div>
+
+        <!-- Certificate Card -->
+        <div class="bg-gradient-to-br from-amber-50 via-white to-emerald-50 p-5 rounded-3xl border-2 border-amber-300 text-center space-y-2.5 shadow-sm">
+          <div class="text-3xl">🏆</div>
+          <p class="text-[11px] font-extrabold uppercase tracking-wider text-amber-700">เกียรติบัตรนักสืบต้านทุจริต</p>
+          <h4 class="text-lg font-extrabold text-slate-900">ยอดนักสืบจิ๋วผู้พิทักษ์ความซื่อสัตย์</h4>
+          <p class="text-xs text-slate-500">ขอมอบเกียรติบัตรฉบับนี้ให้แก่</p>
+          <p id="cert-detective-name" class="text-base sm:text-lg font-extrabold text-indigo-700 underline decoration-amber-400 decoration-2 underline-offset-4">
+            นักสืบเยาวชนต้นแบบ
+          </p>
+          <p class="text-xs text-slate-600 leading-relaxed">
+            ปฏิบัติภารกิจรอบที่ <strong id="cert-round">1</strong> ปิดคดีสำเร็จ <strong id="cert-solved" class="text-emerald-600">0</strong>/20 คดี
+            คะแนนสะสม <strong id="cert-score" class="text-indigo-600">0</strong> แต้ม
+          </p>
+          <div class="flex flex-wrap justify-center gap-2 pt-1">
+            <button onclick="window.print()" class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow">
+              🖨️ พิมพ์เกียรติบัตร
+            </button>
+            <button onclick="openResetModal()" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow">
+              🚀 เล่นรอบใหม่ (ไม่จำกัดครั้ง)
+            </button>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- Hidden Print-Only Full 20 QR Cards Container (A4 Layout) -->
+  <div id="print-qr-area" class="hidden print:grid grid-cols-4 gap-3 p-4"></div>
+
+  <!-- ===================================================================
+       FULL-SCREEN AR VIEWPORT 1: FINGERTIP-FOCUSED QR SCANNER (100vw x 100vh)
+       =================================================================== -->
+  <div id="fullscreen-scanner-ar" class="fixed inset-0 z-50 w-screen h-screen bg-slate-950 hidden flex-col justify-between overflow-hidden select-none">
+    <!-- Fullscreen Mirrored Front Camera Video -->
+    <video id="scanner-video" autoplay playsinline muted class="mirror-video absolute inset-0 w-full h-full hidden"></video>
+    <!-- Index Finger Skeleton Overlay Canvas -->
+    <canvas id="scanner-hand-overlay" class="pointer-events-none absolute inset-0 w-full h-full z-10"></canvas>
+    <canvas id="scanner-qr-canvas" class="hidden"></canvas>
+    <canvas id="scanner-fallback-motion" class="hidden"></canvas>
+
+    <!-- Holographic AR Glasses Overlay (Scanner) -->
+    <div id="scanner-glasses-overlay" class="hidden pointer-events-none absolute inset-x-0 top-[22%] flex justify-center z-10">
+      <div class="px-5 py-1.5 rounded-full bg-cyan-400/20 border border-cyan-300/70 backdrop-blur-[1px] flex items-center gap-2 shadow-[0_0_20px_rgba(34,211,238,0.4)]">
+        <span class="text-4xl">🕶️</span>
+        <span class="text-[11px] font-extrabold text-cyan-200 tracking-wider">AR DETECTIVE VISOR</span>
+      </div>
+    </div>
+
+    <!-- Top Transparent AR HUD Bar -->
+    <div class="relative z-20 p-3 sm:p-4 flex items-center justify-between gap-2 bg-gradient-to-b from-slate-950/90 to-transparent">
+      <button onclick="closeFullScreenARScanner()" class="px-3.5 py-2 rounded-2xl bg-white/15 hover:bg-white/25 backdrop-blur-md text-white text-xs font-extrabold border border-white/25 flex items-center gap-1.5 shrink-0">
+        <span>←</span>
+        <span>ออก</span>
+      </button>
+
+      <!-- Fingertip Lock Status Pill -->
+      <div id="scanner-finger-status" class="px-3 py-1.5 rounded-full bg-slate-900/90 text-amber-300 text-[11px] font-extrabold border border-amber-400/50 truncate">
+        ☝️ ยกนิ้วชี้ขึ้นหน้ากล้องเพื่อโฟกัส
+      </div>
+    </div>
+
+    <!-- Center QR Scan Frame + Floating Fingertip Interactive Targets -->
+    <div id="scanner-ar-stage" class="relative z-20 flex-1 flex items-center justify-center px-4">
+      <!-- Center QR Target Box -->
+      <div class="w-52 h-52 sm:w-64 sm:h-64 border-2 border-cyan-400 rounded-3xl relative shadow-[0_0_0_9999px_rgba(2,6,23,0.42)] pointer-events-none flex items-center justify-center">
+        <div class="scan-laser absolute left-3 right-3 h-0.5 bg-cyan-400 shadow-[0_0_12px_#22d3ee]"></div>
+        <span class="absolute -bottom-7 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-cyan-400 text-slate-950 text-[10px] sm:text-[11px] font-extrabold whitespace-nowrap shadow">
+          วาง QR ในกรอบ หรือชี้นิ้วชี้ที่ปุ่มลอย (จีบนิ้ว/ชี้ค้าง 1 วิ)
+        </span>
+      </div>
+
+      <!-- Left Fingertip Target: Toggle AR Detective Glasses -->
+      <button data-ar-target="scanner" onclick="toggleScannerGlasses()" class="absolute left-3 sm:left-8 top-1/2 -translate-y-1/2 w-24 p-2.5 rounded-2xl bg-cyan-500/85 hover:bg-cyan-400 text-slate-950 border-2 border-white text-center shadow-xl backdrop-blur-md transition">
+        <div class="text-2xl">🕶️</div>
+        <div class="text-[11px] font-extrabold leading-tight mt-1">แว่นนักสืบ AR</div>
+        <div id="scanner-glasses-label" class="text-[9px] font-bold text-slate-900 mt-0.5">ชี้ค้าง/จีบนิ้ว</div>
+      </button>
+
+      <!-- Right Fingertip Target: Random Unsolved Case -->
+      <button data-ar-target="scanner" onclick="launchRandomCaseFromScanner()" class="absolute right-3 sm:right-8 top-1/2 -translate-y-1/2 w-24 p-2.5 rounded-2xl bg-amber-400/90 hover:bg-amber-300 text-slate-950 border-2 border-white text-center shadow-xl backdrop-blur-md transition">
+        <div class="text-2xl">🎲</div>
+        <div class="text-[11px] font-extrabold leading-tight mt-1">สุ่มเปิดคดี</div>
+        <div class="text-[9px] font-bold text-slate-900 mt-0.5">ชี้ค้าง/จีบนิ้ว</div>
+      </button>
+
+      <!-- Precision Index Fingertip Spotlight Reticle (Landmark #8) -->
+      <div id="scanner-ar-cursor" class="hidden pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 z-30">
+        <div class="relative w-20 h-20 flex items-center justify-center">
+          <svg class="w-20 h-20 -rotate-90" viewBox="0 0 80 80">
+            <circle cx="40" cy="40" r="32" stroke="rgba(34,211,238,0.35)" stroke-width="4" fill="none" />
+            <circle id="scanner-dwell-ring" cx="40" cy="40" r="32" stroke="#fbbf24" stroke-width="5.5" fill="none" stroke-dasharray="201.06" stroke-dashoffset="201.06" stroke-linecap="round" />
+          </svg>
+          <!-- Center Fingertip Crosshair Dot -->
+          <div class="absolute w-7 h-7 rounded-full bg-cyan-400/90 border-2 border-white fingertip-halo flex items-center justify-center text-xs font-extrabold text-slate-950">
+            +
+          </div>
+          <span class="absolute -bottom-4 px-1.5 py-0.2 rounded bg-slate-950/90 text-cyan-300 text-[9px] font-extrabold border border-cyan-400/50 whitespace-nowrap">
+            ปลายนิ้วชี้
+          </span>
+        </div>
+      </div>
+
+      <!-- Camera Placeholder / Fallback Box -->
+      <div id="scanner-fallback-card" class="absolute z-30 max-w-xs w-[90%] bg-slate-900/95 backdrop-blur-md border border-slate-700 rounded-3xl p-5 text-center space-y-3 shadow-2xl">
+        <div class="text-4xl">☝️📷</div>
+        <h3 class="text-sm font-extrabold text-white">โหมด AR เต็มหน้าจอ • โฟกัสปลายนิ้ว</h3>
+        <p id="scanner-status-msg" class="text-xs text-slate-300 leading-relaxed">
+          กำลังเตรียมเปิดกล้องหน้าแบบกระจกเงา 100% เพื่อสแกน QR Code และตรวจจับปลายนิ้วชี้ของผู้เล่นโดยเฉพาะ
+        </p>
+        <button onclick="startFullScreenScannerCamera()" class="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-sky-400 to-indigo-500 text-white text-xs font-extrabold shadow">
+          ▶️ เปิดกล้องหน้า AR ทันที
+        </button>
+      </div>
+    </div>
+
+    <!-- Bottom Transparent AR Control Dock -->
+    <div class="relative z-20 p-3 sm:p-4 bg-gradient-to-t from-slate-950/95 via-slate-950/85 to-transparent space-y-2.5">
+      <div class="max-w-lg mx-auto bg-white/10 backdrop-blur-md rounded-2xl px-3.5 py-2 border border-cyan-400/30 flex items-center gap-2.5">
+        <span class="text-xl float-slow">🎯</span>
+        <p class="text-[11px] text-cyan-100 leading-snug">
+          <strong>ระบบโฟกัสปลายนิ้ว:</strong> ยกนิ้วชี้ขึ้นหน้ากล้อง เป้าเรดาร์จะล็อกที่ปลายนิ้วของคุณทันที — <strong>จีบนิ้วชี้+โป้ง</strong> หรือ <strong>ชี้ค้าง 1.0 วินาที</strong> เพื่อกดคลิก!
+        </p>
+      </div>
+
+      <div class="max-w-lg mx-auto grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <label class="cursor-pointer py-2.5 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold text-center shadow">
+          🖼️ อัปโหลดรูปภาพ QR Code
+          <input type="file" accept="image/*" class="hidden" onchange="scanQRImageFile(event)" />
+        </label>
+
+        <div class="flex gap-1.5">
+          <select id="scanner-quick-select" class="flex-1 px-2.5 py-2 rounded-xl bg-white/95 text-slate-900 text-xs font-semibold">
+            <option value="">-- เลือกคดีด่วน (1-20) --</option>
+          </select>
+          <button onclick="openSelectedFromScanner()" class="px-3.5 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-extrabold shrink-0">
+            เปิด
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================
+       CASE INVESTIGATION MODAL (STANDARD CARD + FULL-SCREEN FINGERTIP AR)
+       =================================================================== -->
+  <div id="case-modal" class="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-sm hidden items-center justify-center p-3 sm:p-4 overflow-y-auto">
+    <div id="case-modal-box" class="bg-white rounded-3xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden my-auto transition-all">
+
+      <!-- Standard Modal Header -->
+      <div id="case-standard-header" class="bg-gradient-to-r from-indigo-600 to-purple-600 text-white px-5 py-3.5 flex items-center justify-between">
+        <div>
+          <span id="m-badge" class="text-[11px] font-bold bg-white/20 px-2.5 py-0.5 rounded-full">CASE_01 • ฐานที่ 1/20</span>
+          <h3 id="m-title" class="font-extrabold text-base sm:text-lg mt-1 leading-snug">ชื่อคดี</h3>
+        </div>
+        <button onclick="closeCaseModal()" class="w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center text-sm font-bold">
+          ✕
+        </button>
+      </div>
+
+      <!-- ===============================================================
+           FULL-SCREEN FINGERTIP AR CASE STAGE (100vw x 100vh)
+           =============================================================== -->
+      <div id="case-fullscreen-ar-layer" class="hidden fixed inset-0 z-50 w-screen h-screen bg-slate-950 flex-col justify-between overflow-hidden select-none">
+        <video id="case-ar-video" autoplay playsinline muted class="mirror-video absolute inset-0 w-full h-full"></video>
+        <!-- Index Finger Skeleton Overlay Canvas -->
+        <canvas id="case-hand-overlay" class="pointer-events-none absolute inset-0 w-full h-full z-10"></canvas>
+        <canvas id="case-fallback-motion" class="hidden"></canvas>
+
+        <!-- AR Detective Glasses Visual Overlay -->
+        <div id="case-glasses-overlay" class="pointer-events-none absolute inset-x-0 top-[20%] flex justify-center z-10">
+          <div class="px-5 py-1 rounded-full bg-cyan-400/20 border border-cyan-300/70 backdrop-blur-[1px] flex items-center gap-2">
+            <span class="text-4xl">🕶️</span>
+            <span class="text-[11px] font-extrabold text-cyan-200">AR EVIDENCE SCANNER</span>
+          </div>
+        </div>
+
+        <!-- Top Transparent AR Case HUD -->
+        <div class="relative z-20 p-3 sm:p-4 bg-gradient-to-b from-slate-950/90 via-slate-950/75 to-transparent flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span id="case-finger-status" class="px-2.5 py-0.5 rounded-full bg-slate-900/95 text-amber-300 text-[10px] font-extrabold border border-amber-400/50">
+                ☝️ ยกนิ้วชี้เพื่อโฟกัส
+              </span>
+              <span id="ar-hud-case-id" class="px-2 py-0.5 rounded-full bg-cyan-400 text-slate-950 text-[10px] font-extrabold">CASE_01</span>
+            </div>
+            <h4 id="ar-hud-case-title" class="text-white font-extrabold text-sm sm:text-base truncate mt-1">ชื่อคดี</h4>
+          </div>
+          <button onclick="exitFullScreenCaseAR()" class="px-3 py-2 rounded-2xl bg-rose-500/90 hover:bg-rose-500 text-white text-xs font-extrabold shrink-0 shadow">
+            ✕ ปิด AR
+          </button>
+        </div>
+
+        <!-- Middle Floating Interactive Fingertip Objects (Clue 1, Glasses, Clue 2) -->
+        <div class="relative z-20 flex-1 flex flex-col justify-center px-3 sm:px-6 pointer-events-auto">
+          <div class="max-w-lg w-full mx-auto grid grid-cols-3 gap-2.5">
+            <!-- Fingertip Target 1: Clue 1 -->
+            <button data-ar-target="case" onclick="triggerARClue(0)" class="p-3 rounded-2xl bg-amber-400/90 hover:bg-amber-300 text-slate-950 border-2 border-white text-center shadow-xl backdrop-blur-md transition">
+              <div id="ar-clue0-icon" class="text-2xl sm:text-3xl">🔍</div>
+              <div class="text-xs font-extrabold leading-tight mt-1">หลักฐาน 1</div>
+              <div id="ar-clue0-sub" class="text-[10px] font-bold text-slate-900 mt-0.5">ชี้ค้าง/จีบนิ้ว</div>
+            </button>
+
+            <!-- Fingertip Target 2: Toggle Glasses -->
+            <button data-ar-target="case" onclick="toggleCaseGlasses()" class="p-3 rounded-2xl bg-cyan-400/90 hover:bg-cyan-300 text-slate-950 border-2 border-white text-center shadow-xl backdrop-blur-md transition">
+              <div class="text-2xl sm:text-3xl">🕶️</div>
+              <div class="text-xs font-extrabold leading-tight mt-1">แว่นนักสืบ</div>
+              <div id="ar-case-glasses-sub" class="text-[10px] font-bold text-slate-900 mt-0.5">เปิดอยู่</div>
+            </button>
+
+            <!-- Fingertip Target 3: Clue 2 -->
+            <button data-ar-target="case" onclick="triggerARClue(1)" class="p-3 rounded-2xl bg-emerald-400/90 hover:bg-emerald-300 text-slate-950 border-2 border-white text-center shadow-xl backdrop-blur-md transition">
+              <div id="ar-clue1-icon" class="text-2xl sm:text-3xl">🧾</div>
+              <div class="text-xs font-extrabold leading-tight mt-1">หลักฐาน 2</div>
+              <div id="ar-clue1-sub" class="text-[10px] font-bold text-slate-900 mt-0.5">ชี้ค้าง/จีบนิ้ว</div>
+            </button>
+          </div>
+        </div>
+
+        <!-- Bottom Translucent AR Panel: Live Clue Detail + Question + Fingertip-Selectable Solutions -->
+        <div class="relative z-20 p-3 sm:p-4 bg-gradient-to-t from-slate-950 via-slate-950/94 to-slate-950/80 border-t border-cyan-400/30 max-h-[54vh] overflow-y-auto">
+          <div class="max-w-lg mx-auto space-y-2.5">
+            <!-- Live AR Clue Caption -->
+            <div class="bg-cyan-950/85 border border-cyan-400/40 rounded-2xl p-2.5 flex items-start gap-2">
+              <span class="text-lg">🕵️</span>
+              <p id="ar-live-clue-text" class="text-xs text-cyan-100 leading-relaxed">
+                ยกนิ้วชี้ผ่านกล้องหน้าไปชี้ที่ปุ่ม <strong>หลักฐาน 1</strong> หรือ <strong>หลักฐาน 2</strong> (จีบนิ้วชี้+โป้ง หรือชี้ค้าง 1 วิ) เพื่อตรวจหลักฐานสดบนจอ AR!
+              </p>
+            </div>
+
+            <!-- Analysis Question & Fingertip-Selectable Solution Options -->
+            <div class="bg-white/10 backdrop-blur-md rounded-2xl p-3 border border-white/15 space-y-2">
+              <p class="text-[11px] font-extrabold text-amber-300">🧠 คำถามวิเคราะห์ & ตัวเลือกแก้ปัญหา (ชี้นิ้วเลือกได้เลย):</p>
+              <p id="ar-hud-question" class="text-xs font-bold text-white leading-snug"></p>
+              <div id="ar-hud-options" class="space-y-1.5"></div>
+            </div>
+
+            <!-- AR Feedback Box -->
+            <div id="ar-hud-feedback" class="hidden p-3 rounded-2xl border text-xs space-y-2">
+              <p id="ar-fb-title" class="font-extrabold text-sm"></p>
+              <p id="ar-fb-desc" class="leading-relaxed"></p>
+              <div class="flex gap-2 pt-1">
+                <button data-ar-target="case" onclick="openNextSequentialCase()" class="flex-1 py-2.5 px-3 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white font-extrabold text-center">
+                  ➡️ ไปคดีถัดไปทันที
+                </button>
+                <button data-ar-target="case" onclick="exitFullScreenCaseAR(); closeCaseModal(); openFullScreenARScanner();" class="py-2.5 px-3 rounded-xl bg-cyan-500 text-slate-950 font-extrabold">
+                  📷 สแกนต่อ
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Precision Index Fingertip Spotlight Reticle (Case AR) -->
+        <div id="case-ar-cursor" class="hidden pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 z-40">
+          <div class="relative w-20 h-20 flex items-center justify-center">
+            <svg class="w-20 h-20 -rotate-90" viewBox="0 0 80 80">
+              <circle cx="40" cy="40" r="32" stroke="rgba(34,211,238,0.35)" stroke-width="4" fill="none" />
+              <circle id="case-dwell-ring" cx="40" cy="40" r="32" stroke="#fbbf24" stroke-width="5.5" fill="none" stroke-dasharray="201.06" stroke-dashoffset="201.06" stroke-linecap="round" />
+            </svg>
+            <div class="absolute w-7 h-7 rounded-full bg-cyan-400/90 border-2 border-white fingertip-halo flex items-center justify-center text-xs font-extrabold text-slate-950">
+              +
+            </div>
+            <span class="absolute -bottom-4 px-1.5 py-0.2 rounded bg-slate-950/90 text-cyan-300 text-[9px] font-extrabold border border-cyan-400/50 whitespace-nowrap">
+              ปลายนิ้วชี้
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ===============================================================
+           STANDARD CARD INVESTIGATION BODY (3 Clear Steps)
+           =============================================================== -->
+      <div id="case-standard-body" class="p-4 sm:p-5 space-y-4 max-h-[84vh] overflow-y-auto">
+        <!-- Location & Full-Screen Fingertip AR Launch Button -->
+        <div class="flex items-center justify-between gap-2 bg-indigo-50 px-3 py-2.5 rounded-2xl border border-indigo-100">
+          <div class="text-xs font-bold text-indigo-900 truncate">
+            📍 <span id="m-location">สถานที่</span>
+          </div>
+          <button onclick="enterFullScreenCaseAR()" class="px-3 py-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-600 hover:to-indigo-700 text-white text-[11px] font-extrabold shrink-0 flex items-center gap-1 shadow">
+            <span>☝️</span>
+            <span>เปิดโหมด AR โฟกัสปลายนิ้ว</span>
+          </button>
+        </div>
+
+        <!-- Story Context -->
+        <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
+          <p class="text-[11px] font-bold text-slate-500 mb-1">📋 บันทึกเหตุการณ์</p>
+          <p id="m-story" class="text-xs sm:text-sm text-slate-800 leading-relaxed"></p>
+        </div>
+
+        <!-- STEP 1: หลักฐานให้ตรวจสอบ -->
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <h4 class="text-xs sm:text-sm font-extrabold text-amber-800 flex items-center gap-1.5">
+              <span>🔍</span>
+              <span>1. หลักฐานให้ตรวจสอบ</span>
+            </h4>
+            <span class="text-[10px] font-bold text-slate-500">
+              ตรวจแล้ว <span id="clue-checked-count">0</span>/<span id="clue-total-count">2</span> ชิ้น
+            </span>
+          </div>
+          <div id="m-clues-list" class="space-y-2"></div>
+        </div>
+
+        <!-- STEP 2: คำถามให้วิเคราะห์ -->
+        <div class="bg-indigo-50/90 p-3.5 rounded-2xl border border-indigo-200 space-y-1">
+          <h4 class="text-xs font-extrabold text-indigo-700 flex items-center gap-1.5">
+            <span>🧠</span>
+            <span>2. คำถามให้วิเคราะห์</span>
+          </h4>
+          <p id="m-question" class="text-xs sm:text-sm font-bold text-slate-900 leading-snug"></p>
+        </div>
+
+        <!-- STEP 3: ตัวเลือกในการแก้ปัญหา -->
+        <div class="space-y-2">
+          <h4 class="text-xs sm:text-sm font-extrabold text-emerald-800 flex items-center gap-1.5">
+            <span>⚖️</span>
+            <span>3. ตัวเลือกในการแก้ปัญหา</span>
+          </h4>
+          <div id="m-options" class="space-y-2"></div>
+        </div>
+
+        <!-- Feedback & Immediate Next/Skip Action -->
+        <div id="m-feedback" class="hidden p-3.5 rounded-2xl border text-xs space-y-2.5">
+          <p id="m-fb-title" class="font-extrabold text-sm"></p>
+          <p id="m-fb-desc" class="leading-relaxed"></p>
+          <div class="flex flex-wrap gap-2 pt-1">
+            <button onclick="openNextSequentialCase()" class="flex-1 py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-center">
+              ➡️ ไปคดีถัดไปทันที
+            </button>
+            <button onclick="closeCaseModal(); openFullScreenARScanner();" class="py-2.5 px-3 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white font-extrabold">
+              📷 สแกน QR คดีอื่นต่อ
+            </button>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ===================================================================
+       UNLIMITED REPLAY CONFIRMATION MODAL
+       =================================================================== -->
+  <div id="reset-modal" class="fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-sm hidden items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-6 text-center space-y-4 shadow-2xl border border-slate-200">
+      <div class="text-4xl">🔄</div>
+      <h3 class="text-lg font-extrabold text-slate-900">เริ่มเล่นรอบใหม่ (ไม่จำกัดครั้ง)</h3>
+      <p class="text-xs text-slate-600 leading-relaxed">
+        คุณสามารถเริ่มเล่นรอบใหม่ได้ไม่จำกัดจำนวนครั้ง ระบบจะเพิ่มเลขรอบการเล่นและรีเซ็ตตราประทับทั้ง 20 คดีให้เริ่มสืบสวนใหม่ทั้งหมด
+      </p>
+      <div class="flex gap-2">
+        <button onclick="closeResetModal()" class="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">
+          ยกเลิก
+        </button>
+        <button onclick="confirmUnlimitedReplay()" class="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow">
+          ยืนยันเริ่มรอบใหม่
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-[60] hidden max-w-sm w-[90%] bg-slate-900 text-white px-4 py-3 rounded-2xl shadow-xl text-xs font-semibold flex items-center justify-between gap-2">
+    <span id="toast-text">แจ้งเตือน</span>
+    <button onclick="document.getElementById('toast').classList.add('hidden')" class="text-amber-300 font-bold">ปิด</button>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 20 COMPLETE ANTI-CORRUPTION CASES (CASE_01 TO CASE_20)
+    // =========================================================================
+    const CASES = [
+      {
+        id: 'CASE_01',
+        num: 1,
+        title: 'ใบเสร็จงบประมาณห้องเรียน',
+        location: 'โต๊ะบัญชีห้องเรียน ป.5',
+        story: 'หัวหน้าห้องได้รับงบประมาณส่วนกลาง 1,000 บาท สำหรับซื้ออุปกรณ์จัดบอร์ด ใบเสร็จระบุรายจ่ายรวม 880 บาท และมีเงินทอนเหลือในซอง 120 บาท แต่เพื่อนคนหนึ่งรีบกล่าวหาว่าหัวหน้าห้องยักยอกเงินไป 120 บาทโดยยังไม่ตรวจใบเสร็จ',
+        clues: [
+          { icon: '🧾', label: 'หลักฐานชิ้นที่ 1: ใบเสร็จร้านเครื่องเขียน', detail: 'ระบุรายการซื้อกระดาษสี กาว และอุปกรณ์จัดบอร์ด รวมยอดรายจ่ายจริง 880 บาทถ้วน' },
+          { icon: '✉️', label: 'หลักฐานชิ้นที่ 2: ซองเงินงบประมาณคงเหลือ', detail: 'งบตั้งต้น 1,000 บาท นับเงินทอนสดในซองพบครบ 120 บาท (880 + 120 = 1,000 บาทพอดี)' }
+        ],
+        question: 'จากหลักฐานทั้ง 2 ชิ้น นักสืบวิเคราะห์สถานการณ์นี้อย่างไร และควรแก้ปัญหาอย่างไร?',
+        options: [
+          'เชื่อคำพูดเพื่อนทันทีแล้วลงโทษหัวหน้าห้อง',
+          'ตรวจสอบใบเสร็จและนับเงินคงเหลืออย่างละเอียด ไม่ด่วนสรุปก่อนเห็นหลักฐาน',
+          'นำเงินทอน 120 บาทไปแบ่งกันซื้อขนมโดยไม่แจ้งครู'
+        ],
+        answer: 1,
+        explanation: 'ยอดรายจ่าย 880 บาท รวมกับเงินทอน 120 บาท เท่ากับ 1,000 บาทพอดี การตรวจสอบหลักฐานให้รอบคอบและไม่ด่วนสรุปช่วยป้องกันการกล่าวหาผู้บริสุทธิ์'
+      },
+      {
+        id: 'CASE_02',
+        num: 2,
+        title: 'ดินสอสีที่หายไปในห้องศิลปะ',
+        location: 'ห้องศิลปะ',
+        story: 'กล่องสีไม้ของส่วนรวมหายไป 1 กล่อง นักเรียนพบกล่องสีแบบเดียวกันวางอยู่บนโต๊ะของต้นกล้า แต่ยังไม่มีใครเห็นตอนต้นกล้าหยิบไป',
+        clues: [
+          { icon: '🎨', label: 'หลักฐานชิ้นที่ 1: ใต้กล่องสีบนโต๊ะต้นกล้า', detail: 'มีสติกเกอร์ชื่อ "ต้นกล้า ป.5/2" ติดอยู่ชัดเจน และสีบางแท่งมีรอยเหลาใช้งานมานานแล้ว' },
+          { icon: '🗄️', label: 'หลักฐานชิ้นที่ 2: ชั้นเก็บอุปกรณ์ห้องศิลปะ', detail: 'พบกล่องสีของส่วนรวมวางอยู่หลังแฟ้มกระดาษวาดเขียนในชั้นล่างของตู้' }
+        ],
+        question: 'เมื่อพบหลักฐานความเป็นเจ้าของชัดเจน นักสืบควรเลือกแนวทางแก้ปัญหาข้อใด?',
+        options: [
+          'ยึดกล่องสีของต้นกล้ามาเป็นของส่วนรวมทันที',
+          'สอบถามต้นกล้าอย่างสุภาพและตรวจดูสัญลักษณ์แสดงความเป็นเจ้าของก่อนสรุป',
+          'แอบนำกล่องสีไปซ่อนเพื่อแก้แค้น'
+        ],
+        answer: 1,
+        explanation: 'การตรวจสอบหลักฐานแสดงความเป็นเจ้าของและรับฟังคำชี้แจงอย่างเป็นธรรม เป็นหัวใจสำคัญของความยุติธรรม'
+      },
+      {
+        id: 'CASE_03',
+        num: 3,
+        title: 'บัตรคิวอาหารกลางวัน',
+        location: 'โรงอาหารโรงเรียน',
+        story: 'ช่วงพักเที่ยงแถวรับอาหารกลางวันยาวมาก เพื่อนสนิทของเวรแจกอาหารเดินมาขอแทรกคิวด้านหน้าสุดโดยอ้างว่าเป็นเพื่อนกัน',
+        clues: [
+          { icon: '🍱', label: 'หลักฐานชิ้นที่ 1: แถวรับอาหารกลางวัน', detail: 'นักเรียนทุกคนยืนต่อแถวตามลำดับมาก่อนหลังอย่างเป็นระเบียบ' },
+          { icon: '📜', label: 'หลักฐานชิ้นที่ 2: กติกาการใช้โรงอาหาร', detail: 'ระบุชัดเจนว่า "ทุกคนต้องต่อแถวรับอาหารตามลำดับ ห้ามแซงคิวทุกกรณี"' }
+        ],
+        question: 'เวรแจกอาหารควรวิเคราะห์และแก้ปัญหาอย่างไรเพื่อรักษาความสุจริต?',
+        options: [
+          'ยอมให้เพื่อนสนิทแทรกคิวเพราะรู้จักกัน',
+          'ปฏิเสธอย่างสุภาพและให้เพื่อนไปต่อท้ายแถวตามกติกาเดียวกับทุกคน',
+          'แอบตักอาหารใส่กล่องให้เพื่อนหลังครัวก่อนเวลา'
+        ],
+        answer: 1,
+        explanation: 'การไม่เลือกปฏิบัติและไม่ใช้ความสัมพันธ์ส่วนตัวเอาเปรียบผู้อื่น คือการป้องกันการทุจริตเชิงผลประโยชน์ทับซ้อน'
+      },
+      {
+        id: 'CASE_04',
+        num: 4,
+        title: 'เงินทอนร้านสหกรณ์',
+        location: 'ร้านค้าสหกรณ์โรงเรียน',
+        story: 'น้ำใสซื้อสมุดราคา 15 บาท โดยจ่ายธนบัตร 20 บาท แต่พนักงานสหกรณ์ทอนเงินผิดให้มา 15 บาท (เกินมา 10 บาท)',
+        clues: [
+          { icon: '📒', label: 'หลักฐานชิ้นที่ 1: ป้ายราคาสมุดสหกรณ์', detail: 'ติดป้ายราคา 15 บาท และน้ำใสจ่ายเงินไป 20 บาท' },
+          { icon: '🪙', label: 'หลักฐานชิ้นที่ 2: เหรียญเงินทอนในมือ', detail: 'นับได้ 15 บาท ซึ่งเกินจากเงินทอนที่ถูกต้อง (5 บาท) อยู่ 10 บาท' }
+        ],
+        question: 'แนวทางแก้ปัญหาที่แสดงถึงความซื่อสัตย์สุจริตคือข้อใด?',
+        options: [
+          'เก็บเงินทอนที่เกินไว้เพราะถือว่าคนขายทอนผิดเอง',
+          'รีบนำเงินที่ทอนเกิน 10 บาทไปคืนให้ร้านสหกรณ์ทันที',
+          'นำไปซื้อขนมแจกเพื่อนให้หมด'
+        ],
+        answer: 1,
+        explanation: 'ความซื่อสัตย์สุจริตเริ่มจากตัวเรา การคืนเงินที่เกินมาแสดงถึงความรับผิดชอบและไม่เห็นแก่ประโยชน์ส่วนตน'
+      },
+      {
+        id: 'CASE_05',
+        num: 5,
+        title: 'การเลือกตั้งประธานนักเรียน',
+        location: 'หอประชุมโรงเรียน',
+        story: 'ผู้สมัครเบอร์ 9 นำลูกอมและสติกเกอร์มาแจกให้นักเรียน พร้อมบอกว่า "ถ้าเลือกเบอร์ 9 จะแจกเพิ่มอีกหลังเลือกตั้ง"',
+        clues: [
+          { icon: '🍬', label: 'หลักฐานชิ้นที่ 1: ของแจกจูงใจเบอร์ 9', detail: 'แจกลูกอมและสติกเกอร์พร้อมข้อความชักชวนให้ลงคะแนนแลกของรางวัล' },
+          { icon: '🗳️', label: 'หลักฐานชิ้นที่ 2: ระเบียบการเลือกตั้ง', detail: 'ห้ามผู้สมัครให้สิ่งของหรือสัญญาว่าจะให้ผลประโยชน์เพื่อจูงใจให้ลงคะแนน' }
+        ],
+        question: 'การกระทำดังกล่าวเข้าข่ายปัญหาใด และนักสืบควรตัดสินใจอย่างไร?',
+        options: [
+          'เป็นการซื้อเสียงซึ่งผิดกติกา ควรปฏิเสธไม่รับและแจ้งคณะกรรมการเลือกตั้ง',
+          'รับของแจกไว้และชวนเพื่อนให้เลือกเบอร์ 9 ทุกคน',
+          'ทำเฉยๆ เพราะเป็นเรื่องปกติของการหาเสียง'
+        ],
+        answer: 0,
+        explanation: 'การให้สิ่งของเพื่อแลกคะแนนเสียงเป็นการทุจริตการเลือกตั้ง ต้องยึดมั่นในกติกาที่โปร่งใส'
+      },
+      {
+        id: 'CASE_06',
+        num: 6,
+        title: 'บิลค่าอุปกรณ์กีฬาเกินจริง',
+        location: 'ห้องพัสดุและกีฬา',
+        story: 'ร้านค้าเสนอออกใบเสร็จค่าลูกฟุตบอลในราคาสูงกว่าความเป็นจริง เพื่อให้นำส่วนต่างมาแบ่งกัน',
+        clues: [
+          { icon: '⚽', label: 'หลักฐานชิ้นที่ 1: ป้ายราคาจริงหน้าร้าน', detail: 'ลูกฟุตบอลรุ่นมาตรฐานราคาขายจริง 350 บาท' },
+          { icon: '🧾', label: 'หลักฐานชิ้นที่ 2: ร่างใบเสร็จที่ร้านเสนอเขียน', detail: 'ระบุราคา 500 บาท ซึ่งสูงกว่าราคาจริง 150 บาท' }
+        ],
+        question: 'ผู้รับผิดชอบจัดซื้อควรวิเคราะห์และแก้ปัญหาอย่างไร?',
+        options: [
+          'ตกลงรับข้อเสนอเพื่อนำเงินส่วนต่างเข้ากระเป๋า',
+          'ปฏิเสธเด็ดขาดและให้ร้านออกใบเสร็จตามราคาที่ซื้อจริงเท่านั้น',
+          'เปลี่ยนไปให้เพื่อนเซ็นชื่อรับรองบิลแทน'
+        ],
+        answer: 1,
+        explanation: 'การตกแต่งตัวเลขในใบเสร็จให้สูงเกินจริงเป็นการทุจริตปลอมแปลงเอกสารทางการเงิน'
+      },
+      {
+        id: 'CASE_07',
+        num: 7,
+        title: 'การตรวจการบ้านของเพื่อนสนิท',
+        location: 'ห้องเรียน ป.5/1',
+        story: 'ครูมอบหมายให้นักเรียนแลกกันตรวจแบบฝึกหัดตามเฉลย เพื่อนสนิทขอให้ช่วยแก้คำตอบที่ผิดให้เป็นถูกเพื่อให้ได้คะแนนเต็ม',
+        clues: [
+          { icon: '📝', label: 'หลักฐานชิ้นที่ 1: สมุดแบบฝึกหัดของเพื่อน', detail: 'ข้อที่ 4 และ 5 ตอบไม่ตรงกับเฉลยบนกระดานอย่างชัดเจน' },
+          { icon: '🎯', label: 'หลักฐานชิ้นที่ 2: เป้าหมายของการตรวจงาน', detail: 'ครูต้องการทราบว่านักเรียนคนใดยังไม่เข้าใจบทเรียนเพื่อสอนเสริมให้ถูกต้อง' }
+        ],
+        question: 'นักเรียนควรวิเคราะห์และแก้ปัญหาอย่างไร?',
+        options: [
+          'แอบแก้ให้เพื่อนเพราะกลัวเพื่อนโกรธ',
+          'ตรวจตามความจริงอย่างตรงไปตรงมา และช่วยอธิบายข้อที่ผิดให้เพื่อนเข้าใจ',
+          'แกล้งทำเป็นไม่เห็นข้อที่เพื่อนทำผิด'
+        ],
+        answer: 1,
+        explanation: 'ความซื่อสัตย์ในการเรียนช่วยให้รู้จุดที่ต้องพัฒนาจริง และสร้างความยุติธรรมต่อเพื่อนร่วมชั้นทุกคน'
+      },
+      {
+        id: 'CASE_08',
+        num: 8,
+        title: 'กระเป๋าสตางค์ตกหน้าเสาธง',
+        location: 'ลานหน้าเสาธง',
+        story: 'หลังเลิกแถวเคารพธงชาติ ภูมิพบกระเป๋าสตางค์ตกอยู่ ข้างในมีธนบัตร 100 บาท และบัตรประจำตัวนักเรียนชั้น ป.3',
+        clues: [
+          { icon: '🪪', label: 'หลักฐานชิ้นที่ 1: บัตรประจำตัวนักเรียน', detail: 'ระบุชื่อ ด.ญ. มะลิ ชั้น ป.3/1 เป็นเจ้าของกระเป๋าชัดเจน' },
+          { icon: '💵', label: 'หลักฐานชิ้นที่ 2: เงินสดภายในกระเป๋า', detail: 'มีธนบัตร 100 บาท 1 ใบ ซึ่งเป็นเงินค่าอาหารกลางวันของน้อง' }
+        ],
+        question: 'แนวทางแก้ปัญหาใดแสดงถึงความซื่อสัตย์สุจริตได้ดีที่สุด?',
+        options: [
+          'หยิบเงินออกแล้วนำกระเป๋าเปล่าไปวางไว้ที่เดิม',
+          'นำกระเป๋าสตางค์พร้อมเงินครบจำนวนส่งครูเวรเพื่อคืนเจ้าของ',
+          'เก็บไว้กับตัว 3 วัน ถ้าไม่มีใครถามค่อยคืน'
+        ],
+        answer: 1,
+        explanation: 'การส่งคืนทรัพย์สินที่เก็บได้ทันทีคือแบบอย่างของพลเมืองดีที่มีความซื่อสัตย์สุจริต'
+      },
+      {
+        id: 'CASE_09',
+        num: 9,
+        title: 'การใช้กระดาษ A4 ของส่วนรวม',
+        location: 'ห้องธุรการโรงเรียน',
+        story: 'นักเรียนจิตอาสาช่วยงานในห้องธุรการ เห็นกระดาษ A4 วางอยู่จำนวนมาก จึงอยากนำกลับไปวาดรูปเล่นที่บ้าน 1 ปึกใหญ่',
+        clues: [
+          { icon: '📄', label: 'หลักฐานชิ้นที่ 1: สติกเกอร์พัสดุโรงเรียน', detail: 'กระดาษ A4 จัดซื้อด้วยงบประมาณโรงเรียนเพื่อใช้พิมพ์เอกสารการเรียนการสอน' },
+          { icon: '⚖️', label: 'หลักฐานชิ้นที่ 2: หลักการแยกแยะประโยชน์', detail: 'ทรัพย์สินส่วนรวมมีไว้เพื่อส่วนรวม ห้ามนำไปใช้เพื่อประโยชน์ส่วนตัว' }
+        ],
+        question: 'ข้อใดคือการแยกแยะระหว่างประโยชน์ส่วนตนกับประโยชน์ส่วนรวมได้ถูกต้อง?',
+        options: [
+          'หยิบกลับบ้านได้เพราะช่วยงานครูแล้ว',
+          'ไม่นำทรัพย์สินของส่วนรวมไปใช้เพื่อประโยชน์ส่วนตัว',
+          'หยิบไปทีละนิดเพื่อไม่ให้ใครสังเกตเห็น'
+        ],
+        answer: 1,
+        explanation: 'การแยกแยะระหว่างผลประโยชน์ส่วนตนและผลประโยชน์ส่วนรวม เป็นทักษะพื้นฐานสำคัญในการป้องกันการทุจริต'
+      },
+      {
+        id: 'CASE_10',
+        num: 10,
+        title: 'รายชื่อผู้รับทุนการศึกษา',
+        location: 'ห้องแนะแนว',
+        story: 'คณะกรรมการกำลังพิจารณาทุนการศึกษาให้แก่นักเรียนที่ขาดแคลนทุนทรัพย์ แต่มีผู้เสนอชื่อหลานของตนซึ่งมีฐานะร่ำรวยอยู่แล้ว',
+        clues: [
+          { icon: '📋', label: 'หลักฐานชิ้นที่ 1: แบบสำรวจข้อมูลครอบครัว', detail: 'หลานของกรรมการมีฐานะดีพร้อม ส่วนนักเรียนอีกคนขาดแคลนอุปกรณ์การเรียนจริง' },
+          { icon: '🏅', label: 'หลักฐานชิ้นที่ 2: วัตถุประสงค์ของทุน', detail: 'จัดตั้งขึ้นเพื่อช่วยเหลือนักเรียนที่ขาดแคลนทุนทรัพย์ให้มีโอกาสเรียนต่อเนื่อง' }
+        ],
+        question: 'คณะกรรมการควรวิเคราะห์และตัดสินใจอย่างไร?',
+        options: [
+          'อนุมัติทุนให้หลานกรรมการเพื่อความเกรงใจ',
+          'คัดเลือกผู้รับทุนตามเกณฑ์ความเดือดร้อนจริงอย่างโปร่งใสและตรวจสอบได้',
+          'แบ่งเงินทุนคนละครึ่งโดยไม่แจ้งเหตุผล'
+        ],
+        answer: 1,
+        explanation: 'การยึดหลักเกณฑ์และไม่เอื้อประโยชน์แก่เครือญาติ ช่วยให้โอกาสทางการศึกษาตกถึงผู้ที่สมควรได้รับอย่างแท้จริง'
+      },
+      {
+        id: 'CASE_11',
+        num: 11,
+        title: 'บันทึกเวลาเข้าเรียน',
+        location: 'ประตูหน้าโรงเรียน',
+        story: 'นักเรียนมาโรงเรียนสาย 20 นาที แต่ขอให้เพื่อนที่เป็นสารวัตรนักเรียนลงชื่อว่ามาทันเวลาก่อน 08.00 น.',
+        clues: [
+          { icon: '⏰', label: 'หลักฐานชิ้นที่ 1: นาฬิกาหน้าประตูโรงเรียน', detail: 'แสดงเวลา 08.20 น. ซึ่งเลยเวลาเข้าแถวเคารพธงชาติแล้ว' },
+          { icon: '📓', label: 'หลักฐานชิ้นที่ 2: สมุดบันทึกการมาสาย', detail: 'ใช้สำหรับติดตามดูแลความปลอดภัยและความตรงต่อเวลาของนักเรียน' }
+        ],
+        question: 'สารวัตรนักเรียนควรแก้ปัญหาอย่างไรเพื่อรักษาความซื่อสัตย์ต่อหน้าที่?',
+        options: [
+          'ลงเวลาตามจริง 08.20 น. เพื่อให้ระบบบันทึกข้อมูลถูกต้อง',
+          'แก้เวลาให้เพื่อนเป็น 07.55 น. เพื่อช่วยเพื่อนไม่ให้ถูกตักเตือน',
+          'ลบชื่อเพื่อนออกจากสมุดบันทึกทั้งหมด'
+        ],
+        answer: 0,
+        explanation: 'การบันทึกข้อมูลตามความเป็นจริงสร้างวินัยและความรับผิดชอบต่อหน้าที่'
+      },
+      {
+        id: 'CASE_12',
+        num: 12,
+        title: 'โครงงานกลุ่มและชื่อผู้จัดทำ',
+        location: 'ห้องสมุดโรงเรียน',
+        story: 'สมาชิกในกลุ่ม 4 คนช่วยกันทำโครงงานจนเสร็จ แต่เพื่อนอีก 1 คนไม่เคยมาช่วยเลย กลับขอให้ใส่ชื่อเป็นผู้ร่วมจัดทำด้วย',
+        clues: [
+          { icon: '📚', label: 'หลักฐานชิ้นที่ 1: บันทึกการแบ่งหน้าที่ในกลุ่ม', detail: 'สมาชิก 4 คนลงชื่อทำงานครบทุกขั้นตอน ส่วนคนที่ 5 ไม่มีบันทึกการทำงานเลย' },
+          { icon: '🤝', label: 'หลักฐานชิ้นที่ 2: กติกาการทำงานกลุ่ม', detail: 'ทุกคนในกลุ่มต้องมีส่วนร่วมรับผิดชอบงานจึงจะได้รับคะแนนร่วมกัน' }
+        ],
+        question: 'กลุ่มควรจัดการปัญหานี้อย่างไรให้เป็นธรรมและสร้างสรรค์?',
+        options: [
+          'ใส่ชื่อให้ครบ 5 คนเพื่อตัดปัญหา',
+          'แจ้งให้เพื่อนรับผิดชอบงานส่วนที่เหลือให้เรียบร้อยก่อนจึงจะใส่ชื่อ หรือรายงานครูตามจริง',
+          'ไล่เพื่อนออกจากกลุ่มโดยไม่ให้โอกาสแก้ไข'
+        ],
+        answer: 1,
+        explanation: 'การให้โอกาสรับผิดชอบหน้าที่และรายงานผลงานตามความเป็นจริง ป้องกันการเอาเปรียบแรงงานผู้อื่น'
+      },
+      {
+        id: 'CASE_13',
+        num: 13,
+        title: 'กล่องบริจาคช่วยเหลือผู้ประสบภัย',
+        location: 'หน้าอาคารเรียน 1',
+        story: 'สภานักเรียนตั้งกล่องรับบริจาคเงินช่วยเหลือน้ำท่วม เมื่อจบกิจกรรมควรดำเนินการอย่างไรกับเงินในกล่อง?',
+        clues: [
+          { icon: '📦', label: 'หลักฐานชิ้นที่ 1: กล่องรับบริจาคปิดผนึก', detail: 'มีเงินบริจาคจากนักเรียน ครู และผู้ปกครองอยู่ภายในกล่อง' },
+          { icon: '📊', label: 'หลักฐานชิ้นที่ 2: หลักการบริหารเงินส่วนรวม', detail: 'เงินบริจาคต้องตรวจสอบได้ทุกบาทและส่งถึงผู้ประสบภัยครบถ้วน' }
+        ],
+        question: 'ขั้นตอนใดแสดงถึงความโปร่งใสและตรวจสอบได้มากที่สุด?',
+        options: [
+          'เปิดกล่องนับเงินเพียงคนเดียวในห้องลับแล้วนำไปโอน',
+          'เปิดกล่องนับเงินร่วมกันต่อหน้าพยาน ทำบัญชีรายรับ-รายจ่าย และประกาศยอดให้ทุกคนทราบ',
+          'เก็บเงินไว้ใช้ในกิจกรรมห้องเรียนก่อนแล้วค่อยรวบรวมใหม่'
+        ],
+        answer: 1,
+        explanation: 'ความโปร่งใสและตรวจสอบได้ต่อหน้าพยานช่วยสร้างความเชื่อมั่นให้แก่ผู้ร่วมบริจาคทุกคน'
+      },
+      {
+        id: 'CASE_14',
+        num: 14,
+        title: 'กุญแจห้องคอมพิวเตอร์',
+        location: 'ห้องปฏิบัติการคอมพิวเตอร์',
+        story: 'หัวหน้าเวรได้รับมอบหมายให้ดูแลกุญแจห้องคอมพิวเตอร์ แต่แอบเปิดห้องให้เพื่อนเข้าไปเล่นเกมหลังเลิกเรียนโดยไม่ได้รับอนุญาต',
+        clues: [
+          { icon: '🔑', label: 'หลักฐานชิ้นที่ 1: ระเบียบการใช้ห้องคอมพิวเตอร์', detail: 'ต้องมีครูผู้ดูแลอยู่ด้วยทุกครั้งเพื่อความปลอดภัยของอุปกรณ์และไฟฟ้า' },
+          { icon: '💻', label: 'หลักฐานชิ้นที่ 2: ประวัติการเปิดใช้งานเครื่อง', detail: 'พบการเปิดใช้งานหลังเวลา 16.30 น. โดยไม่มีบันทึกขออนุญาต' }
+        ],
+        question: 'การกระทำของหัวหน้าเวรสะท้อนปัญหาใด และควรแก้ปัญหาอย่างไร?',
+        options: [
+          'เป็นการใช้อำนาจหน้าที่ในทางมิชอบ ต้องปฏิบัติตามระเบียบและขออนุญาตครูทุกครั้ง',
+          'เป็นการแบ่งปันอุปกรณ์การเรียนอย่างถูกต้อง',
+          'เป็นเรื่องเล็กน้อยเพราะไม่ได้ทำคอมพิวเตอร์พัง'
+        ],
+        answer: 0,
+        explanation: 'เมื่อได้รับความไว้วางใจให้ดูแลทรัพย์สินส่วนรวม ต้องปฏิบัติตามระเบียบอย่างเคร่งครัด'
+      },
+      {
+        id: 'CASE_15',
+        num: 15,
+        title: 'คูปองแลกของรางวัลวันเด็ก',
+        location: 'ลานกิจกรรมเอนกประสงค์',
+        story: 'กติกากำหนดให้นักเรียน 1 คน ใช้คูปองแลกของรางวัลได้ 1 ชิ้น แต่มีนักเรียนนำคูปองที่ถ่ายเอกสารมาขอแลกเพิ่มอีก 3 ชิ้น',
+        clues: [
+          { icon: '🎟️', label: 'หลักฐานชิ้นที่ 1: คูปอง 3 ใบที่นำมาขอแลกเพิ่ม', detail: 'เป็นกระดาษถ่ายเอกสารขาวดำ ไม่มีตราประทับหมึกสีน้ำเงินของโรงเรียน' },
+          { icon: '🎁', label: 'หลักฐานชิ้นที่ 2: จำนวนของรางวัลทั้งหมด', detail: 'จัดเตรียมไว้พอดีกับจำนวนนักเรียนทุกคน คนละ 1 ชิ้น' }
+        ],
+        question: 'เจ้าหน้าที่ประจำซุ้มควรวิเคราะห์และแก้ปัญหาอย่างไร?',
+        options: [
+          'แลกของรางวัลให้เพื่อไม่ให้เสียเวลา',
+          'ตรวจสอบตราประทับจริงและชี้แจงกติกาให้แลกได้ตามสิทธิ์คนละ 1 ชิ้นเท่านั้น',
+          'แอบเก็บของรางวัลที่เหลือกลับบ้านเอง'
+        ],
+        answer: 1,
+        explanation: 'การตรวจสอบหลักฐานและการรักษากติกาทำให้ทุกคนได้รับสิทธิ์อย่างเท่าเทียม'
+      },
+      {
+        id: 'CASE_16',
+        num: 16,
+        title: 'การคัดลอกผลงานประกวดวาดภาพ',
+        location: 'ห้องนิทรรศการ',
+        story: 'ในการประกวดวาดภาพหัวข้อ "โตไปไม่โกง" ผู้เข้าแข่งขันคนหนึ่งนำภาพวาดของพี่ชายมาส่งในชื่อของตนเอง',
+        clues: [
+          { icon: '🖌️', label: 'หลักฐานชิ้นที่ 1: ภาพวาดที่ส่งเข้าประกวด', detail: 'ลายเส้นและเทคนิคการลงสีเหมือนกับผลงานเก่าของพี่ชายทุกประการ' },
+          { icon: '📜', label: 'หลักฐานชิ้นที่ 2: กติกาการประกวด', detail: 'ผลงานที่ส่งต้องเป็นฝีมือของผู้เข้าแข่งขันเองทั้งหมด' }
+        ],
+        question: 'การกระทำนี้ขัดต่อคุณธรรมข้อใดชัดเจนที่สุด และควรปฏิบัติอย่างไร?',
+        options: [
+          'ขัดต่อความซื่อสัตย์สุจริต ควรสร้างสรรค์ผลงานด้วยฝีมือตนเองอย่างภาคภูมิใจ',
+          'เป็นเรื่องปกติเพราะเป็นผลงานของคนในครอบครัวเดียวกัน',
+          'ช่วยให้มีโอกาสชนะรางวัลมากขึ้นจึงควรทำ'
+        ],
+        answer: 0,
+        explanation: 'การแอบอ้างผลงานผู้อื่นเป็นของตนเป็นการทุจริตทางวิชาการและขาดความซื่อสัตย์'
+      },
+      {
+        id: 'CASE_17',
+        num: 17,
+        title: 'ป้ายราคาน้ำดื่มในงานกีฬาสี',
+        location: 'ซุ้มสวัสดิการสีฟ้า',
+        story: 'คณะกรรมการสีตกลงขายน้ำดื่มขวดละ 10 บาทเท่ากันทุกสี แต่คนขายแอบขึ้นราคาเป็น 15 บาทเฉพาะกับนักเรียนห้องอื่น',
+        clues: [
+          { icon: '🥤', label: 'หลักฐานชิ้นที่ 1: ป้ายประกาศราคากลาง', detail: 'ระบุชัดเจนว่า "น้ำดื่มขวดละ 10 บาท"' },
+          { icon: '💰', label: 'หลักฐานชิ้นที่ 2: เงินที่เก็บจากผู้ซื้อต่างห้อง', detail: 'เก็บเกินป้ายราคาขวดละ 5 บาทโดยไม่มีเหตุผล' }
+        ],
+        question: 'การขายสินค้าเกินป้ายราคาส่งผลเสียอย่างไร และควรแก้ปัญหาอย่างไร?',
+        options: [
+          'ทำให้เกิดความไม่เป็นธรรม เอาเปรียบผู้ซื้อ ควรขายตามป้ายราคา 10 บาทเท่ากันทุกคน',
+          'ช่วยให้สีมีกำไรมากขึ้นจึงเป็นเรื่องดี',
+          'เป็นเทคนิคการขายที่ฉลาด'
+        ],
+        answer: 0,
+        explanation: 'การค้าขายอย่างซื่อสัตย์ต้องติดป้ายราคาชัดเจนและขายในราคาเดียวกันอย่างเป็นธรรม'
+      },
+      {
+        id: 'CASE_18',
+        num: 18,
+        title: 'การยืมหนังสือห้องสมุด',
+        location: 'เคาน์เตอร์ห้องสมุด',
+        story: 'นักเรียนทำหนังสือห้องสมุดฉีกขาดโดยไม่ตั้งใจ จึงแอบนำไปซ่อนไว้หลังชั้นหนังสือชั้นบนสุดเพื่อไม่ให้บรรณารักษ์รู้',
+        clues: [
+          { icon: '📖', label: 'หลักฐานชิ้นที่ 1: บาร์โค้ดบนปกหนังสือ', detail: 'ตรวจสอบในระบบพบชื่อผู้ยืมคนล่าสุดตรงกับนักเรียนคนดังกล่าว' },
+          { icon: '🛠️', label: 'หลักฐานชิ้นที่ 2: ระเบียบห้องสมุด', detail: 'หากหนังสือชำรุดให้แจ้งบรรณารักษ์เพื่อซ่อมแซมให้เพื่อนคนต่อไปได้อ่านต่อ' }
+        ],
+        question: 'แนวทางแก้ไขที่ซื่อสัตย์และรับผิดชอบคือข้อใด?',
+        options: [
+          'รีบนำหนังสือไปแจ้งบรรณารักษ์ตามตรงและร่วมรับผิดชอบซ่อมแซมตามระเบียบ',
+          'ปฏิเสธว่าไม่ได้เป็นคนยืมหนังสือเล่มนี้',
+          'โยนความผิดให้เพื่อนที่นั่งอ่านอยู่ใกล้ๆ'
+        ],
+        answer: 0,
+        explanation: 'ความกล้าหาญทางจริยธรรมคือการยอมรับความจริงและรับผิดชอบต่อผลของการกระทำ'
+      },
+      {
+        id: 'CASE_19',
+        num: 19,
+        title: 'การแบ่งหน้าที่เวรทำความสะอาด',
+        location: 'หน้าห้องเรียน ป.5',
+        story: 'หัวหน้าเวรจัดตารางให้ตนเองและเพื่อนสนิททำเฉพาะงานเบาๆ ทุกสัปดาห์ ส่วนงานหนักยกให้เพื่อนคนอื่นทั้งหมด',
+        clues: [
+          { icon: '🧹', label: 'หลักฐานชิ้นที่ 1: ตารางเวรประจำเดือน', detail: 'ตลอด 4 สัปดาห์ ชื่อหัวหน้าเวรและเพื่อนสนิทอยู่เฉพาะช่องลบกระดาน ส่วนคนอื่นต้องกวาดและถูห้องทุกครั้ง' },
+          { icon: '⚖️', label: 'หลักฐานชิ้นที่ 2: หลักความยุติธรรมในห้องเรียน', detail: 'สมาชิกทุกคนมีสิทธิ์และหน้าที่รับผิดชอบส่วนรวมอย่างเท่าเทียม' }
+        ],
+        question: 'หัวหน้าเวรควรปรับปรุงตารางเวรอย่างไรให้เกิดความเป็นธรรม?',
+        options: [
+          'จัดตารางหมุนเวียนหน้าที่ให้ทุกคนสลับงานเบาและงานหนักอย่างเท่าเทียม',
+          'คงตารางเดิมไว้เพราะหัวหน้ามีสิทธิ์เลือกก่อน',
+          'จ้างเพื่อนคนอื่นมาทำเวรแทนทุกวัน'
+        ],
+        answer: 0,
+        explanation: 'ความเป็นธรรมในการแบ่งหน้าที่ช่วยลดความขัดแย้งและสร้างความรับผิดชอบร่วมกัน'
+      },
+      {
+        id: 'CASE_20',
+        num: 20,
+        title: 'แจ้งเบาะแสเมื่อพบเห็นการทุจริต',
+        location: 'ตู้รับฟังความคิดเห็นโรงเรียน',
+        story: 'นักเรียนพบเห็นการนำอุปกรณ์ของโรงเรียนไปใช้ในทางที่ไม่ถูกต้อง จึงต้องการแจ้งเรื่องให้ผู้บริหารทราบอย่างปลอดภัย',
+        clues: [
+          { icon: '📮', label: 'หลักฐานชิ้นที่ 1: ช่องทางรับเรื่องร้องเรียนของโรงเรียน', detail: 'มีตู้รับฟังความคิดเห็นและครูที่ปรึกษาที่พร้อมรับฟังและปกป้องข้อมูลผู้แจ้งเบาะแส' },
+          { icon: '📸', label: 'หลักฐานชิ้นที่ 2: บันทึกข้อเท็จจริง', detail: 'จดบันทึกวัน เวลา สถานที่ และรายละเอียดเหตุการณ์ที่พบเห็นอย่างชัดเจน' }
+        ],
+        question: 'วิธีการแจ้งเบาะแสที่เหมาะสม ปลอดภัย และสร้างสรรค์คือข้อใด?',
+        options: [
+          'รวบรวมข้อมูลข้อเท็จจริงอย่างรอบคอบ และส่งผ่านช่องทางรับเรื่องร้องเรียนของโรงเรียนหรือแจ้งครูที่ไว้ใจ',
+          'โพสต์ด่าทอด้วยถ้อยคำหยาบคายลงโซเชียลมีเดียโดยไม่มีหลักฐาน',
+          'นิ่งเฉยไม่สนใจเพราะคิดว่าเป็นเรื่องไกลตัว'
+        ],
+        answer: 0,
+        explanation: 'การไม่เพิกเฉยต่อการทุจริตและแจ้งเบาะแสด้วยข้อมูลที่ถูกต้องตามช่องทางที่เหมาะสม คือพลังสำคัญของพลเมืองดี'
+      }
+    ];
+
+    // =========================================================================
+    // STATE MANAGEMENT (UNLIMITED REPLAY ROUNDS)
+    // =========================================================================
+    const STORAGE_KEY = 'anti_corruption_fingertip_ar_v6';
+    let appState = {
+      round: 1,
+      detectiveName: '',
+      solved: {},
+      skipped: {},
+      score: 0,
+      soundOn: true
+    };
+
+    let currentCaseId = null;
+    let checkedCluesSet = new Set();
+    let scannerStream = null;
+    let caseArStream = null;
+    let arAnimLoopId = null;
+    let scannerGlassesOn = false;
+    let caseGlassesOn = true;
+
+    // =========================================================================
+    // PRECISION INDEX FINGERTIP TRACKER (MediaPipe Hands + Skin-Tip Fallback)
+    // =========================================================================
+    let mpHands = null;
+    let mpReady = false;
+    let mpBusy = false;
+    let latestHandLandmarks = null; // Normalized landmarks [0..20] in raw camera space
+    let lastHandSeenTime = 0;
+
+    let prevFallbackFrame = null;
+    let smoothFingertip = { x: 0.5, y: 0.5, active: false, isPinching: false, method: 'none' };
+    let dwellTargetEl = null;
+    let dwellStartTime = 0;
+    let dwellCooldownUntil = 0;
+    let pinchLatch = false;
+    const DWELL_DURATION_MS = 1000; // 1.0 second fingertip hold to click
+
+    function initMediaPipeHands() {
+      if (typeof Hands === 'undefined') return;
+      try {
+        mpHands = new Hands({
+          locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+        });
+        mpHands.setOptions({
+          maxNumHands: 1,
+          modelComplexity: 1,
+          minDetectionConfidence: 0.62,
+          minTrackingConfidence: 0.58
+        });
+        mpHands.onResults((results) => {
+          mpBusy = false;
+          if (results && results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+            latestHandLandmarks = results.multiHandLandmarks[0];
+            lastHandSeenTime = performance.now();
+          } else if (performance.now() - lastHandSeenTime > 180) {
+            latestHandLandmarks = null;
+          }
+        });
+        mpReady = true;
+      } catch (e) {
+        mpReady = false;
+      }
+    }
+
+    function resetFingertipTracker() {
+      latestHandLandmarks = null;
+      prevFallbackFrame = null;
+      smoothFingertip = { x: 0.5, y: 0.5, active: false, isPinching: false, method: 'none' };
+      dwellTargetEl = null;
+      dwellStartTime = 0;
+      pinchLatch = false;
+
+      ['scanner-ar-cursor', 'case-ar-cursor'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.classList.add('hidden');
+      });
+      ['scanner-hand-overlay', 'case-hand-overlay'].forEach(id => {
+        const c = document.getElementById(id);
+        if (c) {
+          const ctx = c.getContext('2d');
+          ctx.clearRect(0, 0, c.width, c.height);
+        }
+      });
+    }
+
+    // Draw glowing skeleton ONLY on the player's Index Finger (Landmarks 5 -> 6 -> 7 -> 8) & Thumb Tip (4)
+    function drawFingertipSkeleton(overlayCanvas, landmarks, isPinching) {
+      if (!overlayCanvas) return;
+      const w = overlayCanvas.clientWidth || window.innerWidth;
+      const h = overlayCanvas.clientHeight || window.innerHeight;
+      if (overlayCanvas.width !== w || overlayCanvas.height !== h) {
+        overlayCanvas.width = w;
+        overlayCanvas.height = h;
+      }
+      const ctx = overlayCanvas.getContext('2d');
+      ctx.clearRect(0, 0, w, h);
+
+      if (!landmarks) return;
+
+      // Mirror X coordinate (1 - lm.x) to match scaleX(-1) front camera
+      const pt = (idx) => ({
+        x: (1 - landmarks[idx].x) * w,
+        y: landmarks[idx].y * h
+      });
+
+      const mcp = pt(5);
+      const pip = pt(6);
+      const dip = pt(7);
+      const tip = pt(8);
+      const thumbTip = pt(4);
+
+      // Draw Index Finger Bone Glow
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = isPinching ? '#fbbf24' : '#22d3ee';
+      ctx.lineWidth = 5;
+      ctx.shadowColor = isPinching ? '#fbbf24' : '#22d3ee';
+      ctx.shadowBlur = 14;
+
+      ctx.beginPath();
+      ctx.moveTo(mcp.x, mcp.y);
+      ctx.lineTo(pip.x, pip.y);
+      ctx.lineTo(dip.x, dip.y);
+      ctx.lineTo(tip.x, tip.y);
+      ctx.stroke();
+
+      // Draw Pinch Line between Thumb Tip (#4) and Index Finger Tip (#8)
+      ctx.strokeStyle = isPinching ? 'rgba(251,191,36,0.95)' : 'rgba(255,255,255,0.35)';
+      ctx.lineWidth = isPinching ? 3 : 1.5;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(thumbTip.x, thumbTip.y);
+      ctx.lineTo(tip.x, tip.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Draw Index Finger Joints
+      [mcp, pip, dip].forEach(p => {
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      // Draw Thumb Tip Dot
+      ctx.fillStyle = isPinching ? '#fbbf24' : '#38bdf8';
+      ctx.beginPath();
+      ctx.arc(thumbTip.x, thumbTip.y, 6, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    // Fallback: Highest-Point Skin-Tone Fingertip Detector (ignores lower body/chest, locks onto raised finger peak)
+    function detectHighestFingertipFallback(videoEl, motionCanvasEl) {
+      if (!videoEl || !motionCanvasEl || videoEl.readyState !== videoEl.HAVE_ENOUGH_DATA) return null;
+      const W = 96;
+      const H = 72;
+      motionCanvasEl.width = W;
+      motionCanvasEl.height = H;
+      const ctx = motionCanvasEl.getContext('2d', { willReadFrequently: true });
+
+      ctx.save();
+      ctx.translate(W, 0);
+      ctx.scale(-1, 1);
+      ctx.drawImage(videoEl, 0, 0, W, H);
+      ctx.restore();
+
+      const data = ctx.getImageData(0, 0, W, H).data;
+      let bestTopY = H;
+      let topXs = [];
+
+      if (prevFallbackFrame) {
+        for (let y = 3; y < H - 4; y++) {
+          for (let x = 4; x < W - 4; x++) {
+            const idx = (y * W + x) * 4;
+            const r = data[idx], g = data[idx + 1], b = data[idx + 2];
+            const diff =
+              Math.abs(r - prevFallbackFrame[idx]) +
+              Math.abs(g - prevFallbackFrame[idx + 1]) +
+              Math.abs(b - prevFallbackFrame[idx + 2]);
+
+            const isSkin = r > 85 && g > 40 && b > 20 && r > g && r > b && Math.abs(r - g) > 12;
+            if (isSkin && diff > 36) {
+              // Focus on the topmost peak of the raised finger!
+              if (y < bestTopY) {
+                bestTopY = y;
+                topXs = [x];
+              } else if (y <= bestTopY + 3) {
+                topXs.push(x);
+              }
+            }
+          }
+        }
+      }
+
+      prevFallbackFrame = new Uint8ClampedArray(data);
+
+      if (topXs.length > 0 && bestTopY < H - 6) {
+        const avgX = topXs.reduce((a, b) => a + b, 0) / topXs.length;
+        return {
+          x: Math.min(0.96, Math.max(0.04, avgX / W)),
+          y: Math.min(0.94, Math.max(0.05, bestTopY / H))
+        };
+      }
+      return null;
+    }
+
+    function updateFingertipARInteraction(videoEl, overlayCanvasEl, fallbackCanvasEl, containerEl, cursorEl, ringEl, statusPillEl, modeName) {
+      if (!videoEl || videoEl.readyState !== videoEl.HAVE_ENOUGH_DATA) return;
+
+      // Feed frame asynchronously to MediaPipe Hands
+      if (mpReady && mpHands && !mpBusy) {
+        mpBusy = true;
+        mpHands.send({ image: videoEl }).catch(() => { mpBusy = false; });
+      }
+
+      let rawX = null;
+      let rawY = null;
+      let isPinching = false;
+
+      if (latestHandLandmarks) {
+        // Landmark #8 = Index Finger Tip (mirrored X = 1 - x)
+        const indexTip = latestHandLandmarks[8];
+        const thumbTip = latestHandLandmarks[4];
+        rawX = 1 - indexTip.x;
+        rawY = indexTip.y;
+
+        // Check Pinch gesture distance between Index Tip (#8) and Thumb Tip (#4)
+        const dx = indexTip.x - thumbTip.x;
+        const dy = indexTip.y - thumbTip.y;
+        const pinchDist = Math.hypot(dx, dy);
+        isPinching = pinchDist < 0.055;
+
+        smoothFingertip.method = 'mediapipe';
+        drawFingertipSkeleton(overlayCanvasEl, latestHandLandmarks, isPinching);
+      } else {
+        drawFingertipSkeleton(overlayCanvasEl, null, false);
+        const fbTip = detectHighestFingertipFallback(videoEl, fallbackCanvasEl);
+        if (fbTip) {
+          rawX = fbTip.x;
+          rawY = fbTip.y;
+          smoothFingertip.method = 'fallback';
+        }
+      }
+
+      if (rawX !== null && rawY !== null) {
+        if (!smoothFingertip.active) {
+          smoothFingertip.x = rawX;
+          smoothFingertip.y = rawY;
+          smoothFingertip.active = true;
+        } else {
+          // Smooth responsive fingertip lock
+          smoothFingertip.x += (rawX - smoothFingertip.x) * 0.42;
+          smoothFingertip.y += (rawY - smoothFingertip.y) * 0.42;
+        }
+        smoothFingertip.isPinching = isPinching;
+
+        if (statusPillEl) {
+          statusPillEl.textContent = isPinching
+            ? '🤏 จีบนิ้วคลิก! กำลังกดเลือกเป้าหมาย'
+            : '🎯 โฟกัสปลายนิ้วชี้: ล็อกเป้าหมายแล้ว';
+          statusPillEl.className = 'px-3 py-1 rounded-full bg-emerald-950/90 text-emerald-300 text-[10px] sm:text-[11px] font-extrabold border border-emerald-400/60 truncate';
+        }
+      } else {
+        if (statusPillEl) {
+          statusPillEl.textContent = '☝️ ยกนิ้วชี้ขึ้นหน้ากล้องเพื่อโฟกัส';
+          statusPillEl.className = 'px-3 py-1 rounded-full bg-slate-900/90 text-amber-300 text-[10px] sm:text-[11px] font-extrabold border border-amber-400/50 truncate';
+        }
+      }
+
+      if (!smoothFingertip.active) return;
+
+      // Position Precision Spotlight Reticle directly on Index Fingertip
+      cursorEl.classList.remove('hidden');
+      cursorEl.style.left = `${(smoothFingertip.x * 100).toFixed(1)}%`;
+      cursorEl.style.top = `${(smoothFingertip.y * 100).toFixed(1)}%`;
+
+      const boxRect = containerEl.getBoundingClientRect();
+      const absX = boxRect.left + smoothFingertip.x * boxRect.width;
+      const absY = boxRect.top + smoothFingertip.y * boxRect.height;
+
+      const targets = containerEl.querySelectorAll(`[data-ar-target="${modeName}"]`);
+      let hoveredBtn = null;
+
+      targets.forEach(btn => {
+        if (btn.disabled) return;
+        const r = btn.getBoundingClientRect();
+        const pad = 12;
+        if (absX >= r.left - pad && absX <= r.right + pad && absY >= r.top - pad && absY <= r.bottom + pad) {
+          hoveredBtn = btn;
+        }
+      });
+
+      const now = performance.now();
+      const CIRCUMFERENCE = 201.06;
+
+      if (hoveredBtn && now > dwellCooldownUntil) {
+        if (dwellTargetEl !== hoveredBtn) {
+          if (dwellTargetEl) dwellTargetEl.classList.remove('ring-4', 'ring-amber-300', 'scale-105');
+          dwellTargetEl = hoveredBtn;
+          dwellStartTime = now;
+          dwellTargetEl.classList.add('ring-4', 'ring-amber-300', 'scale-105');
+          playTone(540, 0.05);
+        }
+
+        // Instant Click via Pinch Gesture (Index + Thumb) OR 1.0s Fingertip Dwell
+        const pinchTriggered = smoothFingertip.isPinching && !pinchLatch;
+        if (smoothFingertip.isPinching) pinchLatch = true;
+
+        const elapsed = now - dwellStartTime;
+        const progress = pinchTriggered ? 1 : Math.min(1, elapsed / DWELL_DURATION_MS);
+        ringEl.style.strokeDashoffset = (CIRCUMFERENCE * (1 - progress)).toFixed(1);
+
+        if (progress >= 1) {
+          dwellCooldownUntil = now + 1000;
+          ringEl.style.strokeDashoffset = CIRCUMFERENCE;
+          const clickedEl = dwellTargetEl;
+          clickedEl.classList.remove('ring-4', 'ring-amber-300', 'scale-105');
+          dwellTargetEl = null;
+          playTone(940, 0.14);
+          clickedEl.click();
+        }
+      } else {
+        if (!smoothFingertip.isPinching) pinchLatch = false;
+        if (dwellTargetEl) {
+          dwellTargetEl.classList.remove('ring-4', 'ring-amber-300', 'scale-105');
+          dwellTargetEl = null;
+        }
+        ringEl.style.strokeDashoffset = CIRCUMFERENCE;
+      }
+    }
+
+    // =========================================================================
+    // STORAGE, AUDIO & UI REFRESH
+    // =========================================================================
+    function loadAppState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          appState = { ...appState, ...JSON.parse(raw) };
+        }
+      } catch (e) {}
+    }
+
+    function saveAppState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+      } catch (e) {}
+      refreshUI();
+    }
+
+    function playTone(freq, duration = 0.12) {
+      if (!appState.soundOn) return;
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        const ctx = new AudioCtx();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, ctx.currentTime);
+        gain.gain.setValueAtTime(0.08, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + duration);
+      } catch (e) {}
+    }
+
+    function toggleSound() {
+      appState.soundOn = !appState.soundOn;
+      saveAppState();
+      if (appState.soundOn) playTone(660, 0.1);
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      document.getElementById('toast-text').textContent = msg;
+      el.classList.remove('hidden');
+      setTimeout(() => el.classList.add('hidden'), 3800);
+    }
+
+    function switchView(viewName) {
+      playTone(520, 0.08);
+      document.querySelectorAll('.view-section').forEach(s => s.classList.add('hidden'));
+      const target = document.getElementById(`view-${viewName}`);
+      if (target) target.classList.remove('hidden');
+
+      if (viewName === 'qrcards') {
+        renderQRCardsOnce();
+      }
+    }
+
+    function refreshUI() {
+      const solvedCount = Object.keys(appState.solved).length;
+      const skippedCount = Object.keys(appState.skipped).length;
+      const exploredSet = new Set([...Object.keys(appState.solved), ...Object.keys(appState.skipped)]);
+      const exploredCount = exploredSet.size;
+      const pct = Math.round((exploredCount / 20) * 100);
+
+      document.getElementById('hdr-solved').textContent = solvedCount;
+      document.getElementById('hdr-round').textContent = appState.round;
+      document.getElementById('btn-sound').textContent = appState.soundOn ? '🔊' : '🔇';
+
+      document.getElementById('home-explored').textContent = exploredCount;
+      document.getElementById('home-progress-bar').style.width = `${pct}%`;
+      document.getElementById('home-solved').textContent = solvedCount;
+      document.getElementById('home-skipped').textContent = skippedCount;
+      document.getElementById('home-round-text').textContent = appState.round;
+
+      document.getElementById('pass-round').textContent = appState.round;
+      document.getElementById('cert-round').textContent = appState.round;
+      document.getElementById('cert-solved').textContent = solvedCount;
+      document.getElementById('cert-score').textContent = appState.score;
+
+      const displayName = appState.detectiveName || 'นักสืบเยาวชนต้นแบบ';
+      document.getElementById('cert-detective-name').textContent = displayName;
+
+      const homeInput = document.getElementById('home-detective-name');
+      const passInput = document.getElementById('pass-detective-name');
+      if (homeInput && homeInput.value !== appState.detectiveName) homeInput.value = appState.detectiveName;
+      if (passInput && passInput.value !== appState.detectiveName) passInput.value = appState.detectiveName;
+
+      renderMapList();
+      renderStampGrid();
+    }
+
+    function updateDetectiveName(val) {
+      appState.detectiveName = val.trim();
+      saveAppState();
+    }
+
+    function openResetModal() {
+      const m = document.getElementById('reset-modal');
+      m.classList.remove('hidden');
+      m.classList.add('flex');
+    }
+
+    function closeResetModal() {
+      const m = document.getElementById('reset-modal');
+      m.classList.add('hidden');
+      m.classList.remove('flex');
+    }
+
+    function confirmUnlimitedReplay() {
+      closeResetModal();
+      appState.round = (appState.round || 1) + 1;
+      appState.solved = {};
+      appState.skipped = {};
+      appState.score = 0;
+      saveAppState();
+      playTone(780, 0.16);
+      showToast(`🔄 เริ่มเล่นรอบที่ ${appState.round} เรียบร้อย! สแกนหรือเลือกเล่นได้ทุกคดีไม่จำกัด`);
+    }
+
+    // =========================================================================
+    // RENDER MAP, STAMPS & 20 QR CARDS
+    // =========================================================================
+    function renderMapList() {
+      const container = document.getElementById('map-list');
+      if (!container) return;
+
+      container.innerHTML = CASES.map(c => {
+        const isSolved = !!appState.solved[c.id];
+        const isSkipped = !!appState.skipped[c.id];
+
+        let statusTag = '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600">🔍 ยังไม่สำรวจ</span>';
+        let cardStyle = 'bg-white border-slate-200';
+
+        if (isSolved) {
+          statusTag = '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700">✅ ปิดคดีแล้ว</span>';
+          cardStyle = 'bg-emerald-50/60 border-emerald-300';
+        } else if (isSkipped) {
+          statusTag = '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">⏭️ ข้ามข้อ/แก้มือได้</span>';
+          cardStyle = 'bg-amber-50/60 border-amber-300';
+        }
+
+        return `
+          <div onclick="openCaseModal('${c.id}')" class="cursor-pointer p-3.5 rounded-2xl border ${cardStyle} hover:border-indigo-400 transition flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5 mb-1">
+                <span class="text-[11px] font-extrabold text-indigo-600">${c.id}</span>
+                ${statusTag}
+              </div>
+              <p class="font-bold text-xs sm:text-sm text-slate-900 truncate">${c.num}. ${c.title}</p>
+              <p class="text-[11px] text-slate-500 truncate">📍 ${c.location}</p>
+            </div>
+            <span class="text-indigo-500 font-bold text-sm shrink-0">→</span>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderStampGrid() {
+      const grid = document.getElementById('stamp-grid');
+      if (!grid) return;
+
+      grid.innerHTML = CASES.map(c => {
+        const isSolved = !!appState.solved[c.id];
+        const isSkipped = !!appState.skipped[c.id];
+        return `
+          <button onclick="openCaseModal('${c.id}')" class="aspect-square rounded-2xl border flex flex-col items-center justify-center p-1 text-center transition ${
+            isSolved
+              ? 'bg-emerald-50 border-emerald-400 text-emerald-700'
+              : isSkipped
+              ? 'bg-amber-50 border-amber-300 text-amber-700'
+              : 'bg-slate-50 border-slate-200 text-slate-400'
+          }">
+            <span class="text-lg leading-none">${isSolved ? '🏅' : isSkipped ? '⏭️' : '🔒'}</span>
+            <span class="text-[10px] font-extrabold mt-1">#${String(c.num).padStart(2, '0')}</span>
+          </button>
+        `;
+      }).join('');
+    }
+
+    let qrGenerated = false;
+    function renderQRCardsOnce() {
+      if (qrGenerated) return;
+      const previewGrid = document.getElementById('qr-preview-grid');
+      const printGrid = document.getElementById('print-qr-area');
+      const baseUrl = window.location.origin + window.location.pathname;
+
+      previewGrid.innerHTML = CASES.map(c => `
+        <div class="bg-slate-50 p-3 rounded-2xl border border-slate-200 flex flex-col items-center text-center">
+          <span class="px-2 py-0.5 rounded-full bg-indigo-600 text-white text-[10px] font-bold mb-1">${c.id}</span>
+          <p class="font-bold text-xs text-slate-900 line-clamp-1 mb-1.5">${c.num}. ${c.title}</p>
+          <div id="qr-prev-${c.id}" class="p-1.5 bg-white rounded-xl border border-slate-200"></div>
+        </div>
+      `).join('');
+
+      printGrid.innerHTML = CASES.map(c => `
+        <div class="p-3 rounded-2xl border-2 border-slate-300 flex flex-col items-center text-center bg-white break-inside-avoid">
+          <span class="px-2 py-0.5 rounded-full bg-indigo-600 text-white text-xs font-bold mb-1">${c.id}</span>
+          <p class="font-bold text-xs text-slate-900 mb-1">${c.num}. ${c.title}</p>
+          <div id="qr-print-${c.id}" class="p-1 bg-white"></div>
+          <p class="text-[10px] text-slate-500 mt-1">สแกนเพื่อเปิดคดี</p>
+        </div>
+      `).join('');
+
+      CASES.forEach(c => {
+        const url = `${baseUrl}?case=${c.id}`;
+        const prevEl = document.getElementById(`qr-prev-${c.id}`);
+        const printEl = document.getElementById(`qr-print-${c.id}`);
+        if (prevEl && typeof QRCode !== 'undefined') {
+          new QRCode(prevEl, { text: url, width: 100, height: 100, correctLevel: QRCode.CorrectLevel.M });
+        }
+        if (printEl && typeof QRCode !== 'undefined') {
+          new QRCode(printEl, { text: url, width: 120, height: 120, correctLevel: QRCode.CorrectLevel.M });
+        }
+      });
+
+      qrGenerated = true;
+    }
+
+    // =========================================================================
+    // FULL-SCREEN FINGERTIP-FOCUSED AR QR SCANNER (100vw x 100vh)
+    // =========================================================================
+    function openFullScreenARScanner() {
+      playTone(580, 0.09);
+      const fs = document.getElementById('fullscreen-scanner-ar');
+      fs.classList.remove('hidden');
+      fs.classList.add('flex');
+      startFullScreenScannerCamera();
+    }
+
+    function closeFullScreenARScanner() {
+      stopAllCameras();
+      const fs = document.getElementById('fullscreen-scanner-ar');
+      fs.classList.add('hidden');
+      fs.classList.remove('flex');
+    }
+
+    async function startFullScreenScannerCamera() {
+      const video = document.getElementById('scanner-video');
+      const fallbackCard = document.getElementById('scanner-fallback-card');
+      const statusMsg = document.getElementById('scanner-status-msg');
+
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        statusMsg.textContent = 'เบราว์เซอร์ไม่รองรับการเปิดกล้อง กรุณาเปิดผ่าน Chrome หรือ Safari โดยตรง หรืออัปโหลดภาพ QR ด้านล่าง';
+        return;
+      }
+
+      try {
+        stopAllCameras();
+        resetFingertipTracker();
+        scannerStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'user' },
+          audio: false
+        });
+        video.srcObject = scannerStream;
+        await video.play();
+        video.classList.remove('hidden');
+        fallbackCard.classList.add('hidden');
+        arAnimLoopId = requestAnimationFrame(scannerARLoop);
+      } catch (err) {
+        fallbackCard.classList.remove('hidden');
+        statusMsg.textContent = 'ไม่สามารถเปิดกล้องหน้าได้ (โปรดอนุญาตสิทธิ์กล้อง หรือเปิดลิงก์ผ่าน Chrome/Safari โดยตรง)';
+      }
+    }
+
+    function scannerARLoop() {
+      const video = document.getElementById('scanner-video');
+      const canvas = document.getElementById('scanner-qr-canvas');
+      if (!video || !scannerStream) return;
+
+      if (video.readyState === video.HAVE_ENOUGH_DATA) {
+        // 1. Precision Index Fingertip Tracking
+        updateFingertipARInteraction(
+          video,
+          document.getElementById('scanner-hand-overlay'),
+          document.getElementById('scanner-fallback-motion'),
+          document.getElementById('fullscreen-scanner-ar'),
+          document.getElementById('scanner-ar-cursor'),
+          document.getElementById('scanner-dwell-ring'),
+          document.getElementById('scanner-finger-status'),
+          'scanner'
+        );
+
+        // 2. Real jsQR Detection
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+        if (typeof jsQR !== 'undefined') {
+          const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          const qr = jsQR(imgData.data, imgData.width, imgData.height, { inversionAttempts: 'dontInvert' });
+          if (qr && qr.data) {
+            const caseId = parseCaseId(qr.data);
+            if (caseId) {
+              playTone(880, 0.14);
+              closeFullScreenARScanner();
+              openCaseModal(caseId, true);
+              return;
+            }
+          }
+        }
+      }
+
+      if (scannerStream) {
+        arAnimLoopId = requestAnimationFrame(scannerARLoop);
+      }
+    }
+
+    function toggleScannerGlasses() {
+      scannerGlassesOn = !scannerGlassesOn;
+      const ov = document.getElementById('scanner-glasses-overlay');
+      const lbl = document.getElementById('scanner-glasses-label');
+      if (scannerGlassesOn) {
+        ov.classList.remove('hidden');
+        lbl.textContent = 'กำลังสวมแว่น';
+      } else {
+        ov.classList.add('hidden');
+        lbl.textContent = 'ชี้ค้าง/จีบนิ้ว';
+      }
+    }
+
+    function launchRandomCaseFromScanner() {
+      const unsolved = CASES.filter(c => !appState.solved[c.id]);
+      const pool = unsolved.length > 0 ? unsolved : CASES;
+      const pick = pool[Math.floor(Math.random() * pool.length)];
+      if (pick) {
+        closeFullScreenARScanner();
+        openCaseModal(pick.id, true);
+      }
+    }
+
+    function openSelectedFromScanner() {
+      const sel = document.getElementById('scanner-quick-select');
+      if (sel && sel.value) {
+        closeFullScreenARScanner();
+        openCaseModal(sel.value, true);
+      }
+    }
+
+    function scanQRImageFile(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        const img = new Image();
+        img.onload = function() {
+          const canvas = document.createElement('canvas');
+          canvas.width = img.width;
+          canvas.height = img.height;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0);
+          const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+
+          const qr = typeof jsQR !== 'undefined'
+            ? jsQR(imgData.data, imgData.width, imgData.height, { inversionAttempts: 'attemptBoth' })
+            : null;
+
+          if (qr && qr.data) {
+            const caseId = parseCaseId(qr.data);
+            if (caseId) {
+              playTone(880, 0.14);
+              closeFullScreenARScanner();
+              openCaseModal(caseId, false);
+              return;
+            }
+          }
+          showToast('⚠️ ไม่พบรหัสคดีในภาพนี้ กรุณาเลือกภาพ QR ที่คมชัดขึ้น หรือเลือกคดีจากรายการด้านขวาครับ');
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function parseCaseId(text) {
+      const m = String(text).toUpperCase().match(/CASE_(0[1-9]|1[0-9]|20)/);
+      return m ? `CASE_${m[1]}` : null;
+    }
+
+    // =========================================================================
+    // FULL-SCREEN FINGERTIP-FOCUSED AR CASE STAGE (100vw x 100vh)
+    // =========================================================================
+    async function enterFullScreenCaseAR() {
+      const layer = document.getElementById('case-fullscreen-ar-layer');
+      const video = document.getElementById('case-ar-video');
+
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        showToast('⚠️ เบราว์เซอร์นี้ไม่รองรับการเปิดกล้องหน้า AR');
+        return;
+      }
+
+      try {
+        stopAllCameras();
+        resetFingertipTracker();
+        caseArStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'user' },
+          audio: false
+        });
+        video.srcObject = caseArStream;
+        await video.play();
+        layer.classList.remove('hidden');
+        layer.classList.add('flex');
+        playTone(680, 0.1);
+        arAnimLoopId = requestAnimationFrame(caseFullScreenARLoop);
+      } catch (e) {
+        showToast('⚠️ ไม่สามารถเปิดกล้องหน้า AR เต็มหน้าจอได้ (โปรดอนุญาตสิทธิ์กล้องในเบราว์เซอร์)');
+      }
+    }
+
+    function exitFullScreenCaseAR() {
+      if (caseArStream) {
+        caseArStream.getTracks().forEach(t => t.stop());
+        caseArStream = null;
+      }
+      const layer = document.getElementById('case-fullscreen-ar-layer');
+      if (layer) {
+        layer.classList.add('hidden');
+        layer.classList.remove('flex');
+      }
+      resetFingertipTracker();
+    }
+
+    function caseFullScreenARLoop() {
+      const video = document.getElementById('case-ar-video');
+      if (!video || !caseArStream) return;
+
+      updateFingertipARInteraction(
+        video,
+        document.getElementById('case-hand-overlay'),
+        document.getElementById('case-fallback-motion'),
+        document.getElementById('case-fullscreen-ar-layer'),
+        document.getElementById('case-ar-cursor'),
+        document.getElementById('case-dwell-ring'),
+        document.getElementById('case-finger-status'),
+        'case'
+      );
+
+      if (caseArStream) {
+        arAnimLoopId = requestAnimationFrame(caseFullScreenARLoop);
+      }
+    }
+
+    function triggerARClue(idx) {
+      const c = CASES.find(item => item.id === currentCaseId);
+      if (!c || !c.clues[idx]) return;
+
+      inspectClue(idx);
+      const caption = document.getElementById('ar-live-clue-text');
+      if (caption) {
+        caption.innerHTML = `<strong class="text-amber-300">✅ ${c.clues[idx].label}:</strong> ${c.clues[idx].detail}`;
+      }
+      if (idx === 0) document.getElementById('ar-clue0-sub').textContent = 'ตรวจแล้ว ✅';
+      if (idx === 1) document.getElementById('ar-clue1-sub').textContent = 'ตรวจแล้ว ✅';
+    }
+
+    function toggleCaseGlasses() {
+      caseGlassesOn = !caseGlassesOn;
+      const ov = document.getElementById('case-glasses-overlay');
+      const sub = document.getElementById('ar-case-glasses-sub');
+      if (caseGlassesOn) {
+        ov.classList.remove('hidden');
+        sub.textContent = 'เปิดอยู่';
+      } else {
+        ov.classList.add('hidden');
+        sub.textContent = 'ปิดอยู่';
+      }
+    }
+
+    function stopAllCameras() {
+      if (arAnimLoopId) {
+        cancelAnimationFrame(arAnimLoopId);
+        arAnimLoopId = null;
+      }
+      if (scannerStream) {
+        scannerStream.getTracks().forEach(t => t.stop());
+        scannerStream = null;
+      }
+      const sVid = document.getElementById('scanner-video');
+      const sCard = document.getElementById('scanner-fallback-card');
+      if (sVid) sVid.classList.add('hidden');
+      if (sCard) sCard.classList.remove('hidden');
+
+      exitFullScreenCaseAR();
+    }
+
+    // =========================================================================
+    // CASE MODAL LOGIC (3 STEPS: CLUES + ANALYSIS + SOLUTIONS)
+    // =========================================================================
+    function openCaseModal(caseId, autoStartAR = false) {
+      const c = CASES.find(item => item.id === caseId);
+      if (!c) return;
+      currentCaseId = c.id;
+      checkedCluesSet = new Set();
+
+      stopAllCameras();
+
+      // Standard Card Data
+      document.getElementById('m-badge').textContent = `${c.id} • ฐานที่ ${c.num}/20`;
+      document.getElementById('m-title').textContent = c.title;
+      document.getElementById('m-location').textContent = c.location;
+      document.getElementById('m-story').textContent = c.story;
+      document.getElementById('m-question').textContent = c.question;
+
+      // Full-Screen AR HUD Data
+      document.getElementById('ar-hud-case-id').textContent = `${c.id} (${c.num}/20)`;
+      document.getElementById('ar-hud-case-title').textContent = `${c.title} • 📍 ${c.location}`;
+      document.getElementById('ar-clue0-sub').textContent = 'ชี้ค้าง/จีบนิ้ว';
+      document.getElementById('ar-clue1-sub').textContent = 'ชี้ค้าง/จีบนิ้ว';
+      document.getElementById('ar-live-clue-text').innerHTML =
+        'ยกนิ้วชี้ผ่านกล้องหน้าไปชี้ที่ปุ่ม <strong>หลักฐาน 1</strong> หรือ <strong>หลักฐาน 2</strong> (จีบนิ้วชี้+โป้ง หรือชี้ค้าง 1 วิ) เพื่อตรวจหลักฐานสดบนจอ AR!';
+      document.getElementById('ar-hud-question').textContent = c.question;
+
+      // Render Step 1: Clues
+      document.getElementById('clue-checked-count').textContent = '0';
+      document.getElementById('clue-total-count').textContent = c.clues.length;
+
+      const cluesList = document.getElementById('m-clues-list');
+      cluesList.innerHTML = c.clues.map((clue, idx) => `
+        <div onclick="inspectClue(${idx})" id="clue-card-${idx}" class="cursor-pointer p-3 rounded-2xl border border-amber-200 bg-amber-50/70 hover:bg-amber-100/80 transition">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-extrabold text-amber-950 flex items-center gap-1.5">
+              <span>${clue.icon}</span>
+              <span>${clue.label}</span>
+            </span>
+            <span id="clue-status-${idx}" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white text-amber-700 border border-amber-200 shrink-0">
+              แตะเพื่อตรวจ
+            </span>
+          </div>
+          <p id="clue-detail-${idx}" class="hidden text-xs text-slate-700 mt-2 pt-2 border-t border-amber-200/80 leading-relaxed">
+            ${clue.detail}
+          </p>
+        </div>
+      `).join('');
+
+      // Reset Feedback
+      document.getElementById('m-feedback').classList.add('hidden');
+      document.getElementById('ar-hud-feedback').classList.add('hidden');
+
+      // Render Step 3: Solution Options (Standard Card)
+      const optHtml = c.options.map((opt, idx) => `
+        <button onclick="handleAnswer(${idx})" class="quiz-opt w-full text-left p-3 rounded-2xl border border-slate-200 hover:border-indigo-500 hover:bg-indigo-50/70 text-xs sm:text-sm font-semibold text-slate-800 transition flex items-start gap-2.5">
+          <span class="w-5 h-5 rounded-full bg-emerald-100 text-emerald-700 font-extrabold text-[11px] flex items-center justify-center shrink-0 mt-0.5">${idx + 1}</span>
+          <span>${opt}</span>
+        </button>
+      `).join('');
+      document.getElementById('m-options').innerHTML = optHtml;
+
+      // Render Step 3: Solution Options (Fingertip-Selectable inside Full-Screen AR)
+      const arOptHtml = c.options.map((opt, idx) => `
+        <button data-ar-target="case" onclick="handleAnswer(${idx})" class="ar-quiz-opt w-full text-left p-2.5 rounded-xl bg-white/95 hover:bg-amber-100 text-slate-900 text-xs font-bold transition flex items-start gap-2">
+          <span class="w-5 h-5 rounded-full bg-indigo-600 text-white font-extrabold text-[10px] flex items-center justify-center shrink-0 mt-0.5">${idx + 1}</span>
+          <span>${opt}</span>
+        </button>
+      `).join('');
+      document.getElementById('ar-hud-options').innerHTML = arOptHtml;
+
+      const modal = document.getElementById('case-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+
+      if (autoStartAR) {
+        enterFullScreenCaseAR();
+      }
+    }
+
+    function inspectClue(idx) {
+      const detailEl = document.getElementById(`clue-detail-${idx}`);
+      const statusEl = document.getElementById(`clue-status-${idx}`);
+      const cardEl = document.getElementById(`clue-card-${idx}`);
+      if (!detailEl) return;
+
+      detailEl.classList.remove('hidden');
+      playTone(620, 0.08);
+
+      checkedCluesSet.add(idx);
+      document.getElementById('clue-checked-count').textContent = checkedCluesSet.size;
+      if (statusEl) {
+        statusEl.textContent = '✅ ตรวจแล้ว';
+        statusEl.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 shrink-0';
+      }
+      if (cardEl) {
+        cardEl.classList.add('border-emerald-300');
+      }
+    }
+
+    function closeCaseModal() {
+      exitFullScreenCaseAR();
+      const modal = document.getElementById('case-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function handleAnswer(selectedIdx) {
+      const c = CASES.find(item => item.id === currentCaseId);
+      if (!c) return;
+
+      const isCorrect = selectedIdx === c.answer;
+
+      // Disable Standard Options
+      document.querySelectorAll('.quiz-opt').forEach((btn, idx) => {
+        btn.disabled = true;
+        if (idx === c.answer) {
+          btn.classList.add('border-emerald-500', 'bg-emerald-50', 'text-emerald-900');
+        } else if (idx === selectedIdx && !isCorrect) {
+          btn.classList.add('border-rose-400', 'bg-rose-50', 'text-rose-900');
+        }
+      });
+
+      // Disable AR HUD Options
+      document.querySelectorAll('.ar-quiz-opt').forEach((btn, idx) => {
+        btn.disabled = true;
+        if (idx === c.answer) {
+          btn.classList.remove('bg-white/95');
+          btn.classList.add('bg-emerald-300', 'text-emerald-950');
+        } else if (idx === selectedIdx && !isCorrect) {
+          btn.classList.remove('bg-white/95');
+          btn.classList.add('bg-rose-300', 'text-rose-950');
+        }
+      });
+
+      const fb = document.getElementById('m-feedback');
+      const fbTitle = document.getElementById('m-fb-title');
+      const fbDesc = document.getElementById('m-fb-desc');
+
+      const arFb = document.getElementById('ar-hud-feedback');
+      const arFbTitle = document.getElementById('ar-fb-title');
+      const arFbDesc = document.getElementById('ar-fb-desc');
+
+      if (isCorrect) {
+        playTone(880, 0.18);
+        if (!appState.solved[c.id]) {
+          appState.solved[c.id] = true;
+          delete appState.skipped[c.id];
+          appState.score += 10;
+        }
+        fb.className = 'p-3.5 rounded-2xl border border-emerald-300 bg-emerald-50 text-emerald-950 text-xs space-y-2.5';
+        fbTitle.textContent = '🎉 ปิดคดีสำเร็จ! (+10 คะแนน)';
+        fbDesc.textContent = c.explanation;
+
+        arFb.className = 'p-3 rounded-2xl border border-emerald-400 bg-emerald-950/90 text-emerald-100 text-xs space-y-2';
+        arFbTitle.textContent = '🎉 ปิดคดีสำเร็จ! (+10 คะแนน)';
+        arFbDesc.textContent = c.explanation;
+      } else {
+        playTone(300, 0.18);
+        if (!appState.solved[c.id]) {
+          appState.skipped[c.id] = true;
+        }
+        fb.className = 'p-3.5 rounded-2xl border border-amber-300 bg-amber-50 text-amber-950 text-xs space-y-2.5';
+        fbTitle.textContent = '⏭️ ตอบผิด/ข้ามข้อ — กดไปคดีถัดไปได้ทันที';
+        fbDesc.textContent = `เฉลย: ${c.explanation}`;
+
+        arFb.className = 'p-3 rounded-2xl border border-amber-400 bg-amber-950/90 text-amber-100 text-xs space-y-2';
+        arFbTitle.textContent = '⏭️ ตอบผิด/ข้ามข้อ — กดไปคดีถัดไปได้ทันที';
+        arFbDesc.textContent = `เฉลย: ${c.explanation}`;
+      }
+
+      saveAppState();
+      fb.classList.remove('hidden');
+      arFb.classList.remove('hidden');
+    }
+
+    function openNextSequentialCase() {
+      const wasInAR = !!caseArStream;
+      const idx = CASES.findIndex(item => item.id === currentCaseId);
+      const next = CASES[(idx + 1) % CASES.length];
+      if (next) {
+        openCaseModal(next.id, wasInAR);
+      }
+    }
+
+    // =========================================================================
+    // INIT ON PAGE LOAD
+    // =========================================================================
+    window.addEventListener('DOMContentLoaded', () => {
+      loadAppState();
+      initMediaPipeHands();
+
+      const sel = document.getElementById('scanner-quick-select');
+      if (sel) {
+        CASES.forEach(c => {
+          const opt = document.createElement('option');
+          opt.value = c.id;
+          opt.textContent = `${c.id} - ${c.title}`;
+          sel.appendChild(opt);
+        });
+      }
+
+      refreshUI();
+
+      // Auto-open case when scanned via external camera URL ?case=CASE_XX
+      const params = new URLSearchParams(window.location.search);
+      const urlCase = params.get('case');
+      if (urlCase) {
+        const valid = parseCaseId(urlCase);
+        if (valid) openCaseModal(valid, false);
+      }
+    });
+  </script>
+</body>
+</html>
